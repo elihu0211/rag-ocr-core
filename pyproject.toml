@@ -39,9 +39,18 @@ docling = [
     "docling-slim>=2.144,<3",
     "pydantic>=2",
 ]
+# rag_ocr_core.ingest.onnx_layout：純 CPU ONNX 版面偵測與表格結構還原（rapid-layout＋rapid-table，Apache-2.0）。
+# 上游宣告 opencv-python，透過 [tool.uv] 覆寫改用 opencv-python-headless，避免無頭環境缺少 libGL。
+layout = [
+    "rag-ocr-core[ocr,pdf]",
+    "rapid-layout>=1.2.1,<2",
+    "rapid-table>=3.0.2,<4",
+    "numpy>=2",
+    "opencv-python-headless>=4.5.1.48",
+]
 # 搬 rag_ocr_core.ingest 其餘模組（chunker 等）時併進這裡。
 ingest = [
-    "rag-ocr-core[docling,form,ocr]",
+    "rag-ocr-core[docling,form,layout,ocr]",
 ]
 
 # Docling 只在 allow_external_plugins=True 時 import 外部外掛。
@@ -56,6 +65,12 @@ dev = [
     "pytest",
     "pytest-asyncio",
     "ruff",
+]
+
+[tool.uv]
+# rapid-layout 與 rapid-table 宣告 opencv-python，但在無頭容器與 CI 會觸發 libGL 缺失與檔案覆寫衝突；改用 headless。
+override-dependencies = [
+    "opencv-python ; sys_platform == 'never'",
 ]
 
 [build-system]
@@ -87,7 +102,7 @@ strict = true
 files = ["src"]
 
 [[tool.mypy.overrides]]
-module = ["pypdfium2", "pypdfium2.*"]
+module = ["pypdfium2", "pypdfium2.*", "rapid_layout", "rapid_layout.*", "rapid_table", "rapid_table.*"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]
