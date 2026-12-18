@@ -16,7 +16,9 @@
 | `PageLayout` 與其框 | 一頁的閱讀順序、區塊框、表格格子框、辨字結果 | 無 |
 | `TableStructure` | 表格結構。預設 `ACCURATE`（TableFormer accurate）；`HIGH` 是只認表的 granite-vision，生成長度沒有上限 | 無 |
 | `build_converter` | 一段頁用的 Docling converter：外部外掛、預設 TableFormer accurate、CPU | `docling` |
-| `parse_page_range` | 轉第 *first*～*last* 頁，只交框；沒傳引擎就用 `create_ocr_engine()` | `docling`，另裝完整的 `docling`；預設引擎的 `recognize` 另要 `ocr` |
+| `docling_layout.parse_page_range` | 以 Docling 轉第 *first*～*last* 頁，只交框；沒傳引擎就用 `create_ocr_engine()` | `docling`，另裝完整的 `docling`；預設引擎的 `recognize` 另要 `ocr` |
+| `OnnxLayoutEngine.analyze_image` | 單頁 BGR 影像的純 CPU ONNX 版面偵測與表格結構還原（`pp_doc_layoutv3`＋`slanet_plus`） | `layout` |
+| `onnx_layout.parse_page_range` | 以純 CPU ONNX 管線轉第 *first*～*last* 頁，回 `PageLayout`；沒傳引擎且有頁要辨字時用 `create_ocr_engine()` | `layout`，預設引擎的 `recognize` 另要 `ocr` |
 | `char_accuracy` | 字元正確率；答案逐行比對，不受讀序影響 | 無 |
 | `field_outcome` | 欄位值分成對、會攔下、未攔下 | 無 |
 
@@ -24,7 +26,9 @@
 
 ## 一段頁的版面
 
-`layout` 只有框，不 import Docling。`parse_page_range` 一次轉一段頁，回 `PageLayout`；文字不取 `item.text`，呼叫端用逐字序列填內文。表名是例外，取 `caption_text`。沒傳引擎就用 `create_ocr_engine()`，不含禁字。
+`layout` 只有框，不依賴推論套件。既有 `docling_layout.parse_page_range` 與純 CPU ONNX 的 `onnx_layout.parse_page_range` 皆回傳相同的 `PageLayout`：文字不取模型文字欄位，呼叫端用逐字序列填內文；表名是例外，取 `caption`。沒傳辨字引擎就用 `create_ocr_engine()`，不含禁字。
+
+Docling 管線：
 
 ```python
 from pathlib import Path
@@ -34,6 +38,21 @@ from rag_ocr_core.ingest.docling_layout import build_converter, parse_page_range
 converter = build_converter()
 pages = parse_page_range(converter, Path("scan.pdf"), 1, 8, frozenset({3, 4}), ocr_engine=engine)
 ```
+
+純 CPU ONNX 管線（`layout` extra，僅依賴 `onnxruntime`，不引入 PyTorch、PaddlePaddle 或 AGPL 套件／權重）：
+
+```python
+from pathlib import Path
+
+from rag_ocr_core.ingest.onnx_layout import OnnxLayoutEngine, parse_page_range
+
+engine = OnnxLayoutEngine()
+pages = parse_page_range(engine, Path("scan.pdf"), 1, 8, frozenset({3, 4}), ocr_engine=ocr_engine)
+```
+
+- 版面預設 `OnnxLayoutModel.PP_DOC_LAYOUTV3`（Apache-2.0，25 類中英文版面與印章標籤、內建閱讀順序）；另有 `PP_DOC_LAYOUTV2` 與輕量 `PP_LAYOUT_CDLA`（由遞迴 XY-cut 補排閱讀順序）。上游 `rapid-layout` 另含的 `doclayout_*` ONNX 權重標示為 AGPL-3.0，故不納入列舉。
+- 表格預設 `OnnxTableModel.SLANET_PLUS`（Apache-2.0，支援有線、無線與跨欄表格；`rapid-table` 的 `unitable` 依賴 `torch`，故不納入）。
+- `OnnxLayoutConfig.layout_model_path`／`table_model_path` 可指到本地預先下載的 ONNX 檔，供無對外連線的環境使用。
 
 ## 整份 PDF
 

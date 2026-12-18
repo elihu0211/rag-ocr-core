@@ -10,6 +10,9 @@ resolution-markers = [
     "python_full_version < '3.15' and sys_platform != 'emscripten' and sys_platform != 'win32'",
 ]
 
+[manifest]
+overrides = [{ name = "opencv-python", marker = "sys_platform == 'never'" }]
+
 [[package]]
 name = "annotated-doc"
 version = "0.0.7"
@@ -741,6 +744,15 @@ wheels = [
 ]
 
 [[package]]
+name = "opencv-python"
+version = "5.1.0.95"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "numpy" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/24/a2/97d6867da049747d3cd39ddddbe31d421eec42a2f4edadd2e20d5a84b1da/opencv_python-5.1.0.95.tar.gz", hash = "sha256:3d4a901a458e9503c92610f237850cfc970c66b3f1cc94f45f2942715280ebab", size = 83412736, upload-time = "2026-11-17T18:18:58.78Z" }
+
+[[package]]
 name = "opencv-python-headless"
 version = "5.1.0.95"
 source = { registry = "https://pypi.org/simple" }
@@ -1185,6 +1197,19 @@ ingest = [
     { name = "pillow" },
     { name = "pydantic" },
     { name = "pypdfium2" },
+    { name = "rapid-layout" },
+    { name = "rapid-table" },
+    { name = "rapidocr" },
+]
+layout = [
+    { name = "numpy" },
+    { name = "onnx" },
+    { name = "onnxruntime" },
+    { name = "opencv-python-headless" },
+    { name = "pillow" },
+    { name = "pypdfium2" },
+    { name = "rapid-layout" },
+    { name = "rapid-table" },
     { name = "rapidocr" },
 ]
 ocr = [
@@ -1211,18 +1236,23 @@ requires-dist = [
     { name = "docling-slim", marker = "extra == 'docling'", specifier = ">=2.144,<3" },
     { name = "markdown-it-py", specifier = ">=4.2.0" },
     { name = "numpy", marker = "extra == 'form'", specifier = ">=2" },
+    { name = "numpy", marker = "extra == 'layout'", specifier = ">=2" },
     { name = "onnx", marker = "extra == 'ocr'", specifier = ">=1.19" },
     { name = "onnxruntime", marker = "extra == 'ocr'", specifier = ">=1.20" },
     { name = "opencv-python-headless", marker = "extra == 'form'", specifier = ">=4.5.1.48" },
+    { name = "opencv-python-headless", marker = "extra == 'layout'", specifier = ">=4.5.1.48" },
     { name = "pillow", marker = "extra == 'pdf'", specifier = ">=13.0.0" },
     { name = "pydantic", marker = "extra == 'docling'", specifier = ">=2" },
     { name = "pypdfium2", marker = "extra == 'pdf'", specifier = ">=5.12.1" },
-    { name = "rag-ocr-core", extras = ["docling", "form", "ocr"], marker = "extra == 'ingest'" },
+    { name = "rag-ocr-core", extras = ["docling", "form", "layout", "ocr"], marker = "extra == 'ingest'" },
     { name = "rag-ocr-core", extras = ["ocr", "pdf"], marker = "extra == 'docling'" },
     { name = "rag-ocr-core", extras = ["ocr", "pdf"], marker = "extra == 'form'" },
+    { name = "rag-ocr-core", extras = ["ocr", "pdf"], marker = "extra == 'layout'" },
+    { name = "rapid-layout", marker = "extra == 'layout'", specifier = ">=1.2.1,<2" },
+    { name = "rapid-table", marker = "extra == 'layout'", specifier = ">=3.0.2,<4" },
     { name = "rapidocr", marker = "extra == 'ocr'", specifier = ">=3.10.0,<4" },
 ]
-provides-extras = ["pdf", "ocr", "form", "docling", "ingest"]
+provides-extras = ["pdf", "ocr", "form", "docling", "layout", "ingest"]
 
 [package.metadata.requires-dev]
 dev = [
@@ -1231,6 +1261,40 @@ dev = [
     { name = "pytest-asyncio" },
     { name = "rag-ocr-core", extras = ["ingest", "pdf"] },
     { name = "ruff" },
+]
+
+[[package]]
+name = "rapid-layout"
+version = "1.2.1"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "colorlog" },
+    { name = "numpy" },
+    { name = "omegaconf" },
+    { name = "opencv-python", marker = "sys_platform == 'never'" },
+    { name = "pillow" },
+    { name = "requests" },
+    { name = "tqdm" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/82/0f/81d8f160f2b44b3fe42edfd4565d330e1119d4f6f8481435be504999c447/rapid_layout-1.2.1-py3-none-any.whl", hash = "sha256:7d424dcaa92c7cfd9c1c45bc6b323293a6461cf95cad605958fd0961f2397acf", size = 6875844, upload-time = "2026-03-24T01:53:27.043Z" },
+]
+
+[[package]]
+name = "rapid-table"
+version = "3.0.2"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "colorlog" },
+    { name = "numpy" },
+    { name = "omegaconf" },
+    { name = "onnxruntime" },
+    { name = "opencv-python", marker = "sys_platform == 'never'" },
+    { name = "pillow" },
+    { name = "requests" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/01/f4/eab5fa9ac4b00b47fc2be7f9e5b49c048cb61e5818ee17130f28a49333e7/rapid_table-3.0.2-py3-none-any.whl", hash = "sha256:1781dc80b4ec72a37a9dd6b987f41849968d99394caa6a8827e3eea0a4d99110", size = 43273, upload-time = "2026-04-23T10:49:15.216Z" },
 ]
 
 [[package]]

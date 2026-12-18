@@ -25,6 +25,7 @@ flowchart LR
         Document["document"]
         Layout["layout"]
         DoclingLayout["docling_layout"]
+        OnnxLayout["onnx_layout"]
         DoclingOcr["docling_ocr"]
         Form["form"]
         Ocr["ocr"]
@@ -78,7 +79,7 @@ flowchart LR
 | `rag_ocr_core.common` | `table_chunk_format`、`markdown_headings` | 無 | `markdown-it-py`（`markdown_headings`） |
 | `rag_ocr_core.rag` | `fusion`、`rerank`、`selection`、`metrics`、`kb_store` | `common` | 無 |
 | `rag_ocr_core.pdf` | `box`、`glyph_text`、`line_grouping`、`line_runs`、`text_layer`、`glyphs`、`rasterize`、`page_furniture` | `common` | `pdf` extra；前四個模組除外 |
-| `rag_ocr_core.ingest` | `ocr`、`document`、`layout`、`docling_layout`、`form`、`docling_ocr`、`accuracy` | `common`、`pdf` | 見 [依賴](packaging.md) |
+| `rag_ocr_core.ingest` | `ocr`、`document`、`layout`、`docling_layout`、`onnx_layout`、`form`、`docling_ocr`、`accuracy` | `common`、`pdf` | 見 [依賴](packaging.md) |
 
 ## 呼叫端保留
 

@@ -39,6 +39,7 @@ flowchart LR
         Document["document"]
         Layout["layout"]
         DoclingLayout["docling_layout"]
+        OnnxLayout["onnx_layout"]
         DoclingOcr["docling_ocr"]
         Form["form"]
         Ocr["ocr"]
