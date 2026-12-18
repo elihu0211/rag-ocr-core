@@ -15,7 +15,7 @@
 | `pdf` | 其餘 `pdf` 模組 | `pypdfium2`、`pillow` |
 | `ocr` | `RapidOcrEngine.recognize` | `rapidocr`、`onnxruntime`、`onnx` |
 | `form` | `ingest.form` | `ocr`、`pdf`、`numpy`、`opencv-python-headless` |
-| `layout` | `ingest.onnx_layout`（純 CPU ONNX 版面與表格推論） | `ocr`、`pdf`、`rapid-layout`、`rapid-table`、`numpy`、`opencv-python-headless` |
+| `layout` | `ingest.onnx_layout`、`OnnxDocumentReader`（純 CPU ONNX 版面與表格推論） | `ocr`、`pdf`、`rapid-layout`、`rapid-table`、`numpy`、`opencv-python-headless` |
 | `docling` | Docling 外掛類別、`ingest.document`、`ingest.docling_layout` | `ocr`、`pdf`、`docling-slim`（不含 `torch`）、`pydantic` |
 | `ingest` | `ocr`、`form`、`layout`、`docling` | 上面四個 extra |
 

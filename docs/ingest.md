@@ -13,6 +13,7 @@
 | `read_cells` | 一格一格辨；格子置中墊到 736 px | `form` |
 | `render_pages` | PDF 逐頁渲染成 BGR 影像，供 `read_cells` | `form` |
 | `DocumentReader.read` | 整份 PDF 逐頁回 `PageReading` | `docling`，另裝完整的 `docling` |
+| `OnnxDocumentReader.read` | 以純 CPU ONNX 管線逐頁回 `PageReading`（不依賴 Docling／PyTorch） | `layout` |
 | `PageLayout` 與其框 | 一頁的閱讀順序、區塊框、表格格子框、辨字結果 | 無 |
 | `TableStructure` | 表格結構。預設 `ACCURATE`（TableFormer accurate）；`HIGH` 是只認表的 granite-vision，生成長度沒有上限 | 無 |
 | `build_converter` | 一段頁用的 Docling converter：外部外掛、預設 TableFormer accurate、CPU | `docling` |
@@ -68,3 +69,16 @@ for page in reader.read(Path("scan.pdf"), pages=range(1, 4)):
 ```
 
 `DocumentReader` 逐頁用 `page_has_usable_text` 決定要不要辨字，文字層超量的頁先點陣化。載一次模型、讀多份檔，不可並行呼叫。表格與 `build_converter` 相同，預設 `TableStructure.ACCURATE`；要只認表的 granite-vision 就傳 `table=TableStructure.HIGH`。
+
+不依賴 Docling／PyTorch 的純 CPU ONNX 環境可改用 `OnnxDocumentReader`（`layout` extra），介面同為 `.read(source, pages=...) -> Iterator[PageReading]`：
+
+```python
+from pathlib import Path
+
+from rag_ocr_core.ingest.document import OnnxDocumentReader
+
+reader = OnnxDocumentReader(min_score=0.8)
+for page in reader.read(Path("scan.pdf"), pages=range(1, 4)):
+    print(page.markdown)
+    print(page.low_confidence, page.unread)  # 交人工覆核
+```
