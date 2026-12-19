@@ -170,7 +170,7 @@ def _ocr_line(
     joined = "".join(chars)
     if line_text is None or "".join(line_text.split()) != "".join(joined.split()):
         return GlyphText(joined, tuple(glyphs))
-    # word_results 不含行內空白（「電話：(02)2311-7722 #2671」）；整行文字去空白後與逐字結果相同時，照整行文字補回空白。
+    # word_results 不含行內空白（「電話：(02)0000-0000 #0000」）；整行文字去空白後與逐字結果相同時，照整行文字補回空白。
     spaced: list[Glyph | None] = []
     cursor = 0
     for char in line_text:

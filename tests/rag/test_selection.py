@@ -18,13 +18,13 @@ def test_empty_items_returns_empty_list():
 
 
 def test_no_overlap_keeps_all():
-    items = ["空氣污染防制法相關規定與罰則說明", "水污染防治法相關規定與罰則說明"]
+    items = ["甲類設備維護作業程序與週期說明", "乙類倉儲盤點作業規範與紀錄要求"]
     result = dedupe_by_text_overlap(items, text_key=lambda s: s, overlap_threshold=0.85)
     assert result == items
 
 
 def test_exact_duplicate_keeps_only_first():
-    text = "指定公告事業應於期限前取得核准，屆期未取得者原核准失其效力"
+    text = "各適用單位應於期限前完成核定，屆期未完成者原核定失其效力"
     items = [text, text]
     result = dedupe_by_text_overlap(items, text_key=lambda s: s, overlap_threshold=0.85)
     assert result == [text]
@@ -33,17 +33,17 @@ def test_exact_duplicate_keeps_only_first():
 def test_shared_boilerplate_prefix_with_different_tail_is_deduped():
     """實測情境：範本化文件同一段罐頭提示文字，後面接不同對象的細節（名稱、日期），前段逐字相同、
     後段不同——overlap coefficient 以「較短集合」為分母，不會因為兩段長度不同就被稀釋成看似不夠相似。"""
-    boilerplate = "指定公告事業應於111年12月31日前取得廢清書之核准期限；屆期未取得者，原核准之廢清書失其效力。"
-    item_a = boilerplate + "訪查時，本局以核准之廢清書進行現場核對，業者為正長生化學製藥股份有限公司。"
-    item_b = boilerplate + "訪查時，本局以核准之廢清書進行現場核對，業者為文鼎先進有限公司。"
+    boilerplate = "各適用單位應於年度結束前三十日完成作業計畫之核定期限；屆期未完成者，原核定之作業計畫失其效力。"
+    item_a = boilerplate + "複核時，承辦單位以核定之作業計畫進行現場比對，對象為範例甲股份有限公司。"
+    item_b = boilerplate + "複核時，承辦單位以核定之作業計畫進行現場比對，對象為範例乙有限公司。"
     result = dedupe_by_text_overlap([item_a, item_b], text_key=lambda s: s, overlap_threshold=0.85)
     assert result == [item_a]
 
 
 def test_similar_topic_but_substantively_different_content_keeps_both():
-    """僅同主題（皆提到「廢清書」「核准」）但具體內容不同，不該被誤判成重複。"""
-    item_a = "廢清書核准後半年內應再次現場查對，確認設備規格及再利用運作能力是否相符。"
-    item_b = "廢清書屆期未重新申請者，應發文通知業者限期辦理，逾期未辦理者移送裁處。"
+    """僅同主題（皆提到「作業計畫」「核定」）但具體內容不同，不該被誤判成重複。"""
+    item_a = "作業計畫核定後半年內應再次現場查對，確認設備規格及日常運作能力是否相符。"
+    item_b = "作業計畫屆期未重新送審者，應書面通知限期辦理，逾期未辦理者移送覆核。"
     result = dedupe_by_text_overlap([item_a, item_b], text_key=lambda s: s, overlap_threshold=0.85)
     assert result == [item_a, item_b]
 
@@ -86,7 +86,7 @@ def test_empty_text_is_never_deduped_against_anything():
 
 # ── fold_flattened_tables ──
 
-_ROWS = ["項目 數值 單位", "粒狀污染物排放量 12.5 公噸", "硫氧化物排放量 3.2 公噸", "氮氧化物排放量 8.9 公噸"]
+_ROWS = ["項目 數值 單位", "指標甲季度統計量 12.5 公噸", "指標乙季度統計量 3.2 公噸", "指標丙季度統計量 8.9 公噸"]
 
 
 @dataclass(frozen=True)
@@ -97,7 +97,7 @@ class _C:
 
 
 def _table(cid: str, doc: str, rows: list[str] = _ROWS) -> _C:
-    return _C(cid, doc, "；".join([table_title("排放量統計表", 3), *rows]))
+    return _C(cid, doc, "；".join([table_title("季度指標統計表", 3), *rows]))
 
 
 _ACCESS = ChunkAccess[_C](
@@ -128,14 +128,14 @@ def test_tables_of_other_documents_are_not_substituted():
 
 def test_text_with_extra_paragraphs_falls_below_threshold():
     mixed = _C(
-        "m", "d1", " ".join(_ROWS[:1]) + "本廠於年度內完成防制設備汰換並依規定申報，另檢附相關佐證資料備查。" * 3
+        "m", "d1", " ".join(_ROWS[:1]) + "本單位於年度內完成例行設備保養並依規定填報，另檢附相關紀錄檔案備查。" * 3
     )
     assert _fold([mixed, _table("t", "d1")]) == ["m", "t"]
 
 
 def test_highest_overlap_table_wins_and_ties_keep_first():
     near = _table("near", "d1")
-    far = _table("far", "d1", rows=[*_ROWS[:2], "戴奧辛排放量 0.1 奈克"])
+    far = _table("far", "d1", rows=[*_ROWS[:2], "指標丁季度統計量 0.1 奈克"])
     flat = _C("f", "d1", " ".join(_ROWS))
     assert _fold([flat, far, near]) == ["near", "far"]
     assert _fold([flat, _table("a", "d1"), _table("b", "d1")]) == ["a", "b"]
