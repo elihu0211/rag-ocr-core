@@ -8,7 +8,7 @@
 |---|---|---|
 | 融合 | `rrf_scores` | 各通道名次從 1 起，分數 Σ w／(k + rank)；`weights` 省略時每路為 1；回傳依鍵首次出現的順序，未排序 |
 | 精排 | `filter_by_rerank_score` | `RerankResult.index` 指回輸入位置；分數低於 `tau` 的捨棄；同分用 `tiebreak_key` |
-| 精排 | `rerank_fail_open` | `RerankUnavailableError` 或超過 `timeout_s`（預設 20 秒）時回 `None` |
+| 精排 | `rerank_fail_open` | `RerankUnavailableError` 或超過 `timeout_s`（必填；另提供常數 `DEFAULT_RERANK_TIMEOUT_S = 20.0`）時回 `None` |
 | 收斂 | `converge` | 精排分數排序 → `fold_flattened_tables` → τ → `dedupe_by_text_overlap` → top-k；`ranked` 為 `None` 時改走 hybrid 分數，不去重。候選欄位由 `ChunkAccess` 讀取 |
 | 目錄 | `is_table_of_contents_chunk` | 同一段內點線頁碼至少 `min_entries`（預設 3）筆 |
 | 指標 | `hit_at`、`reciprocal_rank`、`mean_reciprocal_rank`、`ndcg` | 名次或增益序列算成純量 |
