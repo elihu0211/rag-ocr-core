@@ -88,7 +88,6 @@ select = [
     "C4", "FURB", "PERF", "PIE", "PT", "RET", "SLF",
 ]
 ignore = [
-    "S101",   # assert 允許用於測試
     "RUF001", # 允許全形標點（字串）
     "RUF002", # 允許全形標點（docstring）
     "RUF003", # 允許全形標點（註解）

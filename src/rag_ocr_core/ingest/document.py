@@ -133,10 +133,11 @@ def _inspect(source: Path, pages: Iterable[int] | None) -> tuple[list[int], froz
         scanned, overloaded = set[int](), set[int]()
         for number in numbers:
             page = document[number - 1]
-            if not page_has_usable_text(page):
-                scanned.add(number)
             if text_layer_overloaded(page):
                 overloaded.add(number)
+                scanned.add(number)
+            elif not page_has_usable_text(page):
+                scanned.add(number)
             page.close()
     finally:
         document.close()
@@ -366,7 +367,8 @@ class OnnxDocumentReader:
                             line_texts=ocr_result.texts,
                         )
                     else:
-                        assert page_text is not None
+                        if page_text is None:
+                            raise RuntimeError(f"Page {number} missing extracted text layer")
                         page_glyphs = page_text
                     yield _onnx_page_reading(
                         layout,
