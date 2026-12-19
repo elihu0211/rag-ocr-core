@@ -669,7 +669,8 @@ def parse_page_range(
                 ocr_result: OcrPage | None = None
                 page_text_loader: Callable[[], GlyphText | None] | None = None
                 if page_no in wanted_ocr:
-                    assert active_ocr is not None
+                    if active_ocr is None:
+                        raise RuntimeError(f"Page {page_no} requires OCR engine")
                     ocr_result = active_ocr.recognize(image_bgr)
                 else:
                     page_text_loader = _text_loader(page, page_no)
