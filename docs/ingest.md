@@ -1,6 +1,6 @@
 # 辨字
 
-呼叫端查整份 PDF 讀取、整頁辨字、固定版面表單與評分。字框換算見 [PDF](pdf.md)，接到 Docling 見 [Docling 外掛](docling-ocr.md)。extra 見 [依賴](packaging.md)。
+呼叫端查整份 PDF 讀取、整頁辨字、固定版面表單、串流切塊與評分。字框換算見 [PDF](pdf.md)，接到 Docling 見 [Docling 外掛](docling-ocr.md)。extra 見 [依賴](packaging.md)。
 
 `OcrEngine.recognize` 吃 BGR 影像，回 `OcrPage`（`texts`、`scores`、`word_results`、`line_boxes` 逐行對齊）。`OcrEngine`、`OcrPage`、`create_ocr_engine` 不載入 `rapidocr`；`RapidOcrEngine.recognize` 才載入模型。整頁偵測預設 `ppocrv6_small`，框的信心門檻 `det_box_thresh` 是 0.3，外擴倍率 `unclip_ratio` 是 1.6。同一列重疊而左右排反的相鄰兩行由 `reading_order` 對調。裁下單格的 `cell_engine` 用 `ppocrv5_mobile`。辨識是 PP-OCRv6 small，推論是 ONNX Runtime。`register_ocr_engine` 在程序內替換 `kind`。
 
@@ -20,6 +20,7 @@
 | `docling_layout.parse_page_range` | 以 Docling 轉第 *first*～*last* 頁，只交框；沒傳引擎就用 `create_ocr_engine()` | `docling`，另裝完整的 `docling`；預設引擎的 `recognize` 另要 `ocr` |
 | `OnnxLayoutEngine.analyze_image` | 單頁 BGR 影像的純 CPU ONNX 版面偵測與表格結構還原（`pp_doc_layoutv3`＋`slanet_plus`） | `layout` |
 | `onnx_layout.parse_page_range` | 以純 CPU ONNX 管線轉第 *first*～*last* 頁，回 `PageLayout`；沒傳引擎且有頁要辨字時用 `create_ocr_engine()` | `layout`，預設引擎的 `recognize` 另要 `ocr` |
+| `chunker.StreamingChunker` | 逐頁把版面框與逐字序列切成切片，跨頁狀態可序列化 | 無 |
 | `char_accuracy` | 字元正確率；答案逐行比對，不受讀序影響 | 無 |
 | `field_outcome` | 欄位值分成對、會攔下、未攔下 | 無 |
 
@@ -54,6 +55,40 @@ pages = parse_page_range(engine, Path("scan.pdf"), 1, 8, frozenset({3, 4}), ocr_
 - 版面預設 `OnnxLayoutModel.PP_DOC_LAYOUTV3`（Apache-2.0，25 類中英文版面與印章標籤、內建閱讀順序）；另有 `PP_DOC_LAYOUTV2` 與輕量 `PP_LAYOUT_CDLA`（由遞迴 XY-cut 補排閱讀順序）。上游 `rapid-layout` 另含的 `doclayout_*` ONNX 權重標示為 AGPL-3.0，故不納入列舉。
 - 表格預設 `OnnxTableModel.SLANET_PLUS`（Apache-2.0，支援有線、無線與跨欄表格；`rapid-table` 的 `unitable` 依賴 `torch`，故不納入）。
 - `OnnxLayoutConfig.layout_model_path`／`table_model_path` 可指到本地預先下載的 ONNX 檔，供無對外連線的環境使用。
+
+## 串流切塊
+
+`ingest.chunker` 吃一頁的 `PageLayout` 與該頁逐字序列，回這頁切完的 `ChunkDraft`：平切、整表與跨頁表、脈絡標頭、逐行座標。版面框要先換成與字框相同的使用者空間，並填上 `page_box`。
+
+呼叫端提供三個函式：
+
+| 參數 | 型別 | 內容 |
+|---|---|---|
+| `partition` | `Partition` | 把一頁的字分進各個框，通常是 `pdf.glyphs.partition_glyphs`（`pdf` extra） |
+| `heading_of` | `HeadingOf` | `(標籤, 文字, 版面層級)` → `Heading(title, level, numbered)` 或 None |
+| `visual_kind_of` | `VisualKindOf` | 視覺轉寫文字 → 種類字串；認不出回空字串 |
+
+```python
+from rag_ocr_core.ingest.chunker import ChunkerCarry, Heading, StreamingChunker
+from rag_ocr_core.pdf.glyphs import partition_glyphs
+
+
+def heading_of(label: str, text: str, level: int) -> Heading | None:
+    if label not in ("title", "section_header"):
+        return None
+    return Heading(text.strip(), level, numbered=False)
+
+
+chunker = StreamingChunker(partition_glyphs, heading_of=heading_of, visual_kind_of=lambda _: "")
+drafts = []
+for layout, glyphs in pages:
+    drafts += chunker.add_page(layout, glyphs)
+    state = chunker.carry.to_json()  # 中斷後以 ChunkerCarry.from_json(state) 接續
+drafts += chunker.finish()
+```
+
+- `add_page` 的 `visuals` 是 `layout.items` 索引 → 轉寫文字（或 `(文字, 裁圖雜湊)`），另成切片插在閱讀順序的位置。
+- `carry.to_json()` 的鍵名與形狀是持久化格式：解析到一半的文件靠它在換版後接續，改形狀要讓舊狀態仍讀得回來。
 
 ## 整份 PDF
 

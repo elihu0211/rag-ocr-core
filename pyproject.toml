@@ -1,7 +1,7 @@
 [project]
 name = "rag-ocr-core"
 version = "0.20.0"
-description = "檢索融合與收斂、PDF 文字幾何、整頁辨字、Docling OCR 外掛。"
+description = "檢索融合與收斂、PDF 文字幾何、整頁辨字、串流切塊、Docling OCR 外掛。"
 readme = "README.md"
 requires-python = ">=3.14"
 authors = [
@@ -48,7 +48,7 @@ layout = [
     "numpy>=2",
     "opencv-python-headless>=4.5.1.48",
 ]
-# 搬 rag_ocr_core.ingest 其餘模組（chunker 等）時併進這裡。
+# 之後搬進 rag_ocr_core.ingest 且需要額外套件的模組併進這裡（chunker 只用基底依賴）。
 ingest = [
     "rag-ocr-core[docling,form,layout,ocr]",
 ]
