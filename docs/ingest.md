@@ -1,6 +1,6 @@
 # 辨字
 
-呼叫端查整份 PDF 讀取、整頁辨字、固定版面表單、串流切塊與評分。字框換算見 [PDF](pdf.md)，接到 Docling 見 [Docling 外掛](docling-ocr.md)。extra 見 [依賴](packaging.md)。
+呼叫端查整份 PDF 讀取、整頁辨字、固定版面表單、串流切塊、Office 表格切片與評分。字框換算見 [PDF](pdf.md)，接到 Docling 見 [Docling 外掛](docling-ocr.md)。extra 見 [依賴](packaging.md)。
 
 `OcrEngine.recognize` 吃 BGR 影像，回 `OcrPage`（`texts`、`scores`、`word_results`、`line_boxes` 逐行對齊）。`OcrEngine`、`OcrPage`、`create_ocr_engine` 不載入 `rapidocr`；`RapidOcrEngine.recognize` 才載入模型。整頁偵測預設 `ppocrv6_small`，框的信心門檻 `det_box_thresh` 是 0.3，外擴倍率 `unclip_ratio` 是 1.6。同一列重疊而左右排反的相鄰兩行由 `reading_order` 對調。裁下單格的 `cell_engine` 用 `ppocrv5_mobile`。辨識是 PP-OCRv6 small，推論是 ONNX Runtime。`register_ocr_engine` 在程序內替換 `kind`。
 
@@ -23,6 +23,8 @@
 | `chunker.StreamingChunker` | 逐頁把版面框與逐字序列切成 `ChunkDraft`，跨頁狀態 `ChunkerCarry` 可序列化 | 無 |
 | `chunker.visual_drafts`、`visual_pieces` | 視覺轉寫文字切成不超過上限的片段（或切片） | 無 |
 | `chunker.is_empty_table` | 偵測到表格框卻沒有任何格子 | 無 |
+| `office_table.grid_rows` | Docling `TableItem`（`.docx`／`.pptx`）→ 逐列儲存格文字；橫向合併留一份，直向合併逐列保留 | 無；轉檔另裝完整的 `docling` |
+| `office_table.table_chunks` | 表名、頁碼（沒有分頁給 None）與逐列文字 → 整表切片文字，超過上限依列分段並重複表頭 | 無 |
 | `char_accuracy` | 字元正確率；答案逐行比對，不受讀序影響 | 無 |
 | `field_outcome` | 欄位值分成對、會攔下、未攔下 | 無 |
 
