@@ -20,7 +20,9 @@
 | `docling_layout.parse_page_range` | 以 Docling 轉第 *first*～*last* 頁，只交框；沒傳引擎就用 `create_ocr_engine()` | `docling`，另裝完整的 `docling`；預設引擎的 `recognize` 另要 `ocr` |
 | `OnnxLayoutEngine.analyze_image` | 單頁 BGR 影像的純 CPU ONNX 版面偵測與表格結構還原（`pp_doc_layoutv3`＋`slanet_plus`） | `layout` |
 | `onnx_layout.parse_page_range` | 以純 CPU ONNX 管線轉第 *first*～*last* 頁，回 `PageLayout`；沒傳引擎且有頁要辨字時用 `create_ocr_engine()` | `layout`，預設引擎的 `recognize` 另要 `ocr` |
-| `chunker.StreamingChunker` | 逐頁把版面框與逐字序列切成切片，跨頁狀態可序列化 | 無 |
+| `chunker.StreamingChunker` | 逐頁把版面框與逐字序列切成 `ChunkDraft`，跨頁狀態 `ChunkerCarry` 可序列化 | 無 |
+| `chunker.visual_drafts`、`visual_pieces` | 視覺轉寫文字切成不超過上限的片段（或切片） | 無 |
+| `chunker.is_empty_table` | 偵測到表格框卻沒有任何格子 | 無 |
 | `char_accuracy` | 字元正確率；答案逐行比對，不受讀序影響 | 無 |
 | `field_outcome` | 欄位值分成對、會攔下、未攔下 | 無 |
 
@@ -87,6 +89,7 @@ for layout, glyphs in pages:
 drafts += chunker.finish()
 ```
 
+- 單片上限預設 `FLAT_MAX_CHARS`／`TABLE_MAX_CHARS`，建構時可用 `flat_max_chars`／`table_max_chars` 覆寫。
 - `add_page` 的 `visuals` 是 `layout.items` 索引 → 轉寫文字（或 `(文字, 裁圖雜湊)`），另成切片插在閱讀順序的位置。
 - `carry.to_json()` 的鍵名與形狀是持久化格式：解析到一半的文件靠它在換版後接續，改形狀要讓舊狀態仍讀得回來。
 

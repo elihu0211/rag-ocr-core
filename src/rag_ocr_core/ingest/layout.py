@@ -6,7 +6,8 @@ from rag_ocr_core.ingest.ocr import OcrPage
 from rag_ocr_core.pdf.box import Box
 
 type DisplayBox = tuple[float, float, float, float]
-"""(left, top, right, bottom)，顯示座標 pt、左上原點。"""
+"""(left, top, right, bottom)，顯示座標 pt、左上原點。交給 `ingest.chunker` 之前，呼叫端要把框換成使用者空間
+``(left, bottom, right, top)``（`pdf.glyphs.PageFrame.to_user_box`）：兩者型別相同，型別檢查擋不住。"""
 
 
 @dataclass(frozen=True, slots=True)

@@ -526,8 +526,8 @@ def test_finished_sentence_is_not_extended_from_the_next_page() -> None:
 
 
 def test_dangling_clause_is_completed_even_when_no_sentence_end_fits() -> None:
-    """下一頁開頭是「如下：」加一串沒有句末標點的條列時，補到子句界：「預估值」與「如下：」不拆在兩片。"""
-    first = "甲" * 30 + "，預估值"
+    """下一頁開頭是「如下：」加一串沒有句末標點的條列時，補到子句界：「合計值」與「如下：」不拆在兩片。"""
+    first = "甲" * 30 + "，合計值"
     second = "如下：" + "".join(f"{i}.乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙乙" for i in range(1, 6))
     out = _two_page_chunks(first, second, 100)
     assert _flat(out[0]) == first + "如下："
@@ -998,3 +998,9 @@ def test_saved_state_resumes_with_its_line_runs() -> None:
     out = _chunker(ChunkerCarry.from_json(json.loads(_SAVED_STATE))).finish()
     assert [(d.level, d.content) for d in out] == [("table", "【表格】表甲（第 1 頁）；項目；"), ("chunk", "表甲註")]
     assert [_lines(d) for d in out] == [[(1, "項目")], [(1, "表甲註")]]
+
+
+def test_heading_stack_survives_the_carry_round_trip() -> None:
+    carry = ChunkerCarry(heading_stack=[["第一章", 1], ["第二節", 2]])
+    restored = ChunkerCarry.from_json(json.loads(json.dumps(carry.to_json())))
+    assert restored.heading_stack == [["第一章", 1], ["第二節", 2]]

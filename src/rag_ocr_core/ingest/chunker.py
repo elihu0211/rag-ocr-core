@@ -34,7 +34,7 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import asdict, dataclass, field
 from typing import Any, Literal
 
-from rag_ocr_core.common.sentence_boundaries import clause_ends, sentence_ends
+from rag_ocr_core.common.sentence_boundaries import TRAILING_CLOSERS, clause_ends, sentence_ends
 from rag_ocr_core.common.table_chunk_format import (
     pack_table_rows,
     table_chunk_text,
@@ -89,8 +89,8 @@ HEADER_LEAD_MAX_CHARS = 30
 
 # 脈絡標頭的「未完句句首」要認半形句末標點，所以不用 `sentence_ends`（只認全形、給切點用）：英文段落沒有全形句界，
 # 改用它會讓整節第一句變成之後每一片的句首。
-_SENTENCE_END = re.compile(r"[。！？；!?;]|\.(?=\s|$)")
-_CLOSERS = "」』）)”’\"' \t\n"
+_LEAD_SENTENCE_END = re.compile(r"[。！？；!?;]|\.(?=\s|$)")
+_CLOSERS = "".join(TRAILING_CLOSERS) + " \t\n"
 
 
 @dataclass(frozen=True, slots=True)
@@ -255,7 +255,7 @@ def header_row_count(table: LayoutTable, cell_texts: Sequence[str]) -> int:
 
 def _unfinished_lead(text: str) -> tuple[str, bool]:
     """(結尾未完句的句首, 整段是否完全沒有句末標點)。結尾已收句（句末標點後只剩引號括號）回空字串。"""
-    ends = list(_SENTENCE_END.finditer(text))
+    ends = list(_LEAD_SENTENCE_END.finditer(text))
     if ends and not text[ends[-1].end() :].strip(_CLOSERS):
         return "", False
     tail = text[ends[-1].end() :] if ends else text
@@ -650,7 +650,7 @@ class StreamingChunker:
         room = flat_limit - len(c.text) - 1
         head_end = max((end for end in sentence_ends(text.text) if end <= room), default=0)
         if head_end == 0:
-            # 放不下整句：至少補完停在半截的子句（「…預估值」＋「如下：」），不補到下一個子句之外
+            # 放不下整句：至少補完停在半截的子句，不補到下一個子句之外
             buffered_clauses = clause_ends(flat)
             if not buffered_clauses or buffered_clauses[-1] != len(flat):
                 head_end = next((end for end in clause_ends(text.text) if end <= room), 0)
