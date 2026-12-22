@@ -24,7 +24,7 @@ def test_long_table_is_split_by_rows_and_repeats_the_header() -> None:
     parts = ot.table_chunks("長表", None, rows)
     assert len(parts) >= 2
     assert all(p.startswith("【表格】長表；表頭 值；") for p in parts)
-    assert all(len(p) <= TABLE_MAX_CHARS + 1 for p in parts)  # 結尾的「；」不計入分段長度
+    assert all(len(p) <= TABLE_MAX_CHARS for p in parts)
     assert sum(p.count("列") for p in parts) == 20  # 沒有列遺失
 
 
