@@ -29,6 +29,7 @@ flowchart LR
         DoclingOcr["docling_ocr"]
         Form["form"]
         Chunker["chunker"]
+        OfficeTable["office_table"]
         Ocr["ocr"]
         Accuracy["accuracy"]
     end
@@ -81,7 +82,7 @@ flowchart LR
 | `rag_ocr_core.common` | `table_chunk_format`、`markdown_headings`、`sentence_boundaries` | 無 | `markdown-it-py`（`markdown_headings`） |
 | `rag_ocr_core.rag` | `fusion`、`rerank`、`selection`、`metrics`、`kb_store` | `common` | 無 |
 | `rag_ocr_core.pdf` | `box`、`glyph_text`、`line_grouping`、`line_runs`、`text_layer`、`glyphs`、`rasterize`、`page_furniture` | `common` | `pdf` extra；前四個模組除外 |
-| `rag_ocr_core.ingest` | `ocr`、`document`、`layout`、`docling_layout`、`onnx_layout`、`form`、`docling_ocr`、`accuracy`、`chunker` | `common`、`pdf` | 見 [依賴](packaging.md) |
+| `rag_ocr_core.ingest` | `ocr`、`document`、`layout`、`docling_layout`、`onnx_layout`、`form`、`docling_ocr`、`accuracy`、`chunker`、`office_table` | `common`、`pdf` | 見 [依賴](packaging.md) |
 
 ## 呼叫端保留
 
@@ -93,15 +94,8 @@ flowchart LR
 | 嵌入與精排的 HTTP 客戶端 | `KbChunkEncoderPort` 只是契約；客戶端是 I/O |
 | 資料庫、召回 SQL、檢查點、worker 行程 | 綁呼叫端的儲存與部署 |
 | 視覺模型轉寫與種類標記、預算、題型過濾、門檻、題庫 | 產品策略與客戶資料。切塊器收呼叫端傳入的 `VisualKindOf` |
+| Office 檔的轉檔與切片組裝、問答檔的組裝 | 綁呼叫端的切片型別與流程。整表分段用 `office_table` |
 | 逐行座標的持久化 | `rag` 不 import `pdf`；欄位形狀由呼叫端的資料庫決定 |
 | 標題層級規則 | 切塊器收呼叫端傳入的 `HeadingOf`。公文編號這類規則不進本套件 |
 
 `DocumentReader` 逐頁讀出，並標出要覆核的低信心行與沒有字的區塊。它不切塊；切塊是 `chunker`。`DocumentReader` 與 `build_converter` 的表格預設是 `TableStructure.ACCURATE`。
-
-## 尚未搬入
-
-下列是通用演算法，現在仍在呼叫端。搬入時一檔一輪：本庫先發 tag，呼叫端直接改 import，不留轉發殼。搬完從本節刪掉該列，並更新該套件在 `docs/` 的進入點表。
-
-| 搬入 | 落點 | 呼叫端仍提供 |
-|---|---|---|
-| Office 表格裡已共用 `table_chunk_format` 的分段 | `ingest` | 問答檔的組裝 |
