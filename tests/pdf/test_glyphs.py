@@ -56,6 +56,13 @@ def test_page_frame_matches_pdfium_device_to_page(rotate: int) -> None:
         assert frame.to_user(u, v) == pytest.approx((x.value, y.value), abs=1.0)
 
 
+@pytest.mark.parametrize("rotate", [0, 90, 180, 270])
+def test_display_box_is_the_inverse_of_to_user_box(rotate: int) -> None:
+    frame = PageFrame((10.0, 20.0, 610.0, 820.0), rotate)
+    display = (30.0, 40.0, 130.0, 90.0)
+    assert frame.to_display_box(frame.to_user_box(*display)) == pytest.approx(display)
+
+
 def test_ocr_glyphs_convert_pixels_to_user_space_on_a_rotated_page() -> None:
     page = _page(crop_box=_CROP, rotate=270)
     frame = PageFrame.of(page)
