@@ -9,7 +9,7 @@
 | 融合 | `rrf_scores` | 各通道名次從 1 起，分數 Σ w／(k + rank)；`weights` 省略時每路為 1；回傳依鍵首次出現的順序，未排序 |
 | 精排 | `filter_by_rerank_score` | `RerankResult.index` 指回輸入位置；分數低於 `tau` 的捨棄；同分用 `tiebreak_key` |
 | 精排 | `rerank_fail_open` | `RerankUnavailableError` 或超過 `timeout_s`（必填；另提供常數 `DEFAULT_RERANK_TIMEOUT_S = 20.0`）時回 `None` |
-| 收斂 | `converge` | 精排分數排序 → `fold_flattened_tables` → τ → `dedupe_by_text_overlap` → top-k；`ranked` 為 `None` 時改走 hybrid 分數，不去重。候選欄位由 `ChunkAccess` 讀取 |
+| 收斂 | `converge` | 精排分數排序 → `fold_flattened_tables` → τ → `dedupe_by_text_overlap` → top-k；`ranked` 為 `None` 時改走 hybrid 分數，不去重。候選欄位由 `ChunkAccess` 讀取；選填的 `entry` 回傳候選屬於文件裡哪一條，同文件、條目不同的兩筆去重時不比重疊。`entry` 與 `doc_key` 一樣只限定哪兩筆拿來比，不據此排除任何候選 |
 | 目錄 | `is_table_of_contents_chunk` | 同一段內點線頁碼至少 `min_entries`（預設 3）筆 |
 | 指標 | `hit_at`、`reciprocal_rank`、`mean_reciprocal_rank`、`ndcg` | 名次或增益序列算成純量 |
 | 儲存 | `KbStorePort` | 合成 `KbDatasetStorePort`、`KbDocumentStorePort`、`KbChunkAdminPort`、`KbStatsPort`；另有 `KbSourceStorePort`、`KbChunkEncoderPort` |

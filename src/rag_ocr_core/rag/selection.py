@@ -7,6 +7,8 @@
 - 攤平分身：純文字解析會把表格攤平成沒有表頭的正文切塊，入庫時另有一份保留表頭的表格切塊
   （`rag_ocr_core.common.table_chunk_format`）。攤平那份換成表格切塊。
 - 罐頭段落：範本化文件的同一段話被多個切塊各自命中、分數幾乎相同，分數門檻濾不掉，只留名次最前那筆。
+  例外是逐條列出的規格：同一份文件裡各條的句子幾乎一樣，差別只在條目名稱與數值，丟掉的正是另一條的答案。
+  呼叫端給得出條目（`ChunkAccess.entry`）時，同文件、條目不同的兩筆不比重疊。
 """
 
 import re
@@ -57,17 +59,27 @@ def dedupe_by_text_overlap[T](
     text_key: Callable[[T], str],
     overlap_threshold: float,
     ngram_size: int = NGRAM_SIZE,
+    comparable: Callable[[T, T], bool] | None = None,
 ) -> list[T]:
-    """依序保留候選，丟掉與任一已保留者近乎重複的。*items* 須已依相關性遞減排好。"""
-    kept: list[T] = []
-    kept_ngrams: list[set[str]] = []
+    """依序保留候選，丟掉與任一已保留者近乎重複的。*items* 須已依相關性遞減排好。
+
+    *comparable* 限定哪兩筆才比重疊；不給就全部互比。
+    """
+    kept: list[tuple[T, set[str]]] = []
     for item in items:
         grams = char_ngrams(text_key(item), ngram_size)
-        if grams and any(overlap_coefficient(grams, other) >= overlap_threshold for other in kept_ngrams):
+        if grams and any(
+            overlap_coefficient(grams, other_grams) >= overlap_threshold
+            for other, other_grams in kept
+            if comparable is None or comparable(item, other)
+        ):
             continue
-        kept.append(item)
-        kept_ngrams.append(grams)
-    return kept
+        kept.append((item, grams))
+    return [item for item, _ in kept]
+
+
+def _no_entry(_candidate: object) -> str:
+    return ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -78,6 +90,15 @@ class ChunkAccess[T]:
     doc_key: Callable[[T], str]
     text: Callable[[T], str]
     is_table: Callable[[T], bool]
+    entry: Callable[[T], str] = _no_entry
+    """候選屬於文件裡的哪一條（逐條列出的規格、款項）；分不出來回空字串，照常互比。"""
+
+    def same_entry(self, a: T, b: T) -> bool:
+        """兩筆是否可能在講同一條：不同文件、或任一筆分不出條目，都算可能。"""
+        if self.doc_key(a) != self.doc_key(b):
+            return True
+        entry_a, entry_b = self.entry(a), self.entry(b)
+        return not entry_a or not entry_b or entry_a == entry_b
 
 
 def fold_flattened_tables[T](
@@ -161,7 +182,10 @@ def converge[T](
     deduped = above
     if reranked:
         deduped = dedupe_by_text_overlap(
-            above, text_key=lambda pair: access.text(pair[0]), overlap_threshold=overlap_threshold
+            above,
+            text_key=lambda pair: access.text(pair[0]),
+            overlap_threshold=overlap_threshold,
+            comparable=lambda a, b: access.same_entry(a[0], b[0]),
         )
     return Convergence(
         kept=deduped[:top_k],
