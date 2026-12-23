@@ -1,6 +1,6 @@
 [project]
 name = "rag-ocr-core"
-version = "0.23.0"
+version = "0.23.1"
 description = "檢索融合與收斂、PDF 文字幾何、整頁辨字、串流切塊、Docling OCR 外掛。"
 readme = "README.md"
 requires-python = ">=3.14"
