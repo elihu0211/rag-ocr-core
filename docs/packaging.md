@@ -12,7 +12,7 @@
 | extra | 解鎖 | 套件 |
 |---|---|---|
 | （基底） | `common`、`rag`、`pdf.box`、`pdf.glyph_text`、`pdf.line_grouping`、`pdf.line_runs`、`ingest.ocr`／`ingest.onnx_layout` 的型別與工廠、`ingest.layout`、`ingest.chunker`、`ingest.office_table`、`ingest.accuracy` | `markdown-it-py`（`common.markdown_headings`） |
-| `pdf` | 其餘 `pdf` 模組 | `pypdfium2`、`pillow` |
+| `pdf` | 其餘 `pdf` 模組、`ingest.upright` | `pypdfium2`、`pillow` |
 | `ocr` | `RapidOcrEngine.recognize` | `rapidocr`、`onnxruntime`、`onnx` |
 | `form` | `ingest.form` | `ocr`、`pdf`、`numpy`、`opencv-python-headless` |
 | `layout` | `ingest.onnx_layout`、`OnnxDocumentReader`（純 CPU ONNX 版面與表格推論） | `ocr`、`pdf`、`rapid-layout`、`rapid-table`、`numpy`、`opencv-python-headless` |

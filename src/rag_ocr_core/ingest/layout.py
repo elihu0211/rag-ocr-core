@@ -56,3 +56,6 @@ class PageLayout:
     ocr_scale: tuple[float, float] | None
     page_box: Box = (0.0, 0.0, 0.0, 0.0)
     """這一頁的使用者空間外框 ``(left, bottom, right, top)``。呼叫端對齊可見頁之後填上；沒填是空框。"""
+    content_turn: int = 0
+    """內容橫放、已轉正重讀的頁（`ingest.upright`）是 90：頁面順時針再轉 90 度，大部分的字才是正的；其他頁是 0。
+    框與字都已換回原頁座標，只有要把頁面影像交給人或視覺模型看的呼叫端需要它。"""

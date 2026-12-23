@@ -34,6 +34,7 @@ from rag_ocr_core.ingest._onnx_layout_geometry import table_cell_headers as _tab
 from rag_ocr_core.ingest._onnx_layout_geometry import xy_cut_order as _xy_cut_order
 from rag_ocr_core.ingest.layout import DisplayBox, LayoutRegion, LayoutTable, LayoutTableCell, PageLayout
 from rag_ocr_core.ingest.ocr import OcrEngine, OcrPage, create_ocr_engine, onnx_threads
+from rag_ocr_core.ingest.upright import read_upright
 from rag_ocr_core.pdf.box import Box, contains_center
 from rag_ocr_core.pdf.glyph_text import GlyphText
 
@@ -460,22 +461,17 @@ def _text_loader(page: Any, page_no: int) -> Callable[[], GlyphText | None]:
     return _load
 
 
-def parse_page_range(
+def _analyze_pages(
     engine: OnnxLayoutEngine,
     pdf_path: Path,
     first: int,
     last: int,
     ocr_pages: frozenset[int],
-    *,
-    ocr_engine: OcrEngine | None = None,
+    ocr_engine: OcrEngine | None,
 ) -> list[PageLayout]:
-    """第 *first*～*last* 頁（1 起算、含兩端）的純 CPU ONNX 版面與表格結構。"""
     import pypdfium2 as pdfium
 
     from rag_ocr_core.pdf.glyphs import PageFrame
-
-    wanted_ocr = ocr_pages & frozenset(range(first, last + 1))
-    active_ocr = ocr_engine if ocr_engine is not None else (create_ocr_engine() if wanted_ocr else None)
 
     document = pdfium.PdfDocument(pdf_path)
     try:
@@ -496,10 +492,10 @@ def parse_page_range(
 
                 ocr_result: OcrPage | None = None
                 page_text_loader: Callable[[], GlyphText | None] | None = None
-                if page_no in wanted_ocr:
-                    if active_ocr is None:
+                if page_no in ocr_pages:
+                    if ocr_engine is None:
                         raise RuntimeError(f"Page {page_no} requires OCR engine")
-                    ocr_result = active_ocr.recognize(image_bgr)
+                    ocr_result = ocr_engine.recognize(image_bgr)
                 else:
                     page_text_loader = _text_loader(page, page_no)
 
@@ -519,3 +515,24 @@ def parse_page_range(
         return layouts
     finally:
         document.close()
+
+
+def parse_page_range(
+    engine: OnnxLayoutEngine,
+    pdf_path: Path,
+    first: int,
+    last: int,
+    ocr_pages: frozenset[int],
+    *,
+    ocr_engine: OcrEngine | None = None,
+) -> list[PageLayout]:
+    """第 *first*～*last* 頁（1 起算、含兩端）的純 CPU ONNX 版面與表格結構。
+
+    內容橫放的辨字頁轉正後重讀，座標仍是原頁的（`ingest.upright`）。
+    """
+    wanted = ocr_pages & frozenset(range(first, last + 1))
+    active_ocr = ocr_engine if ocr_engine is not None else (create_ocr_engine() if wanted else None)
+    return [
+        read_upright(pdf_path, layout, lambda path: _analyze_pages(engine, path, 1, 1, frozenset({1}), active_ocr)[0])
+        for layout in _analyze_pages(engine, pdf_path, first, last, wanted, active_ocr)
+    ]
