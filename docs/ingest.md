@@ -62,6 +62,13 @@ pages = parse_page_range(engine, Path("scan.pdf"), 1, 8, frozenset({3, 4}), ocr_
 - 表格預設 `OnnxTableModel.SLANET_PLUS`（Apache-2.0，支援有線、無線與跨欄表格；`rapid-table` 的 `unitable` 依賴 `torch`，故不納入）。
 - `OnnxLayoutConfig.layout_model_path`／`table_model_path` 可指到本地預先下載的 ONNX 檔，供無對外連線的環境使用。
 
+兩條管線的 `parse_page_range` 都會處理內容橫放的辨字頁（`ingest.upright`）：
+
+- 對象：大部分的字由下往上排、頁面要順時針再轉 90 度才正的頁，常見於裝訂成直式冊子的橫式表格。RapidOCR 裁下直行時一律逆時針轉 90 度，這種頁的字因此上下顛倒，認出來是碎片。
+- 判斷：直的文字行總長超過橫的，才把單頁副本轉正再讀一次；可讀字量（字數乘信心分數）超過原本的 1.3 倍才採用。其他頁不多花時間，候選頁多一次版面分析與辨字。
+- 結果：`PageLayout.content_turn` 是 90，其他頁是 0。頁碼、版面框、表格格子、行框與字框都已換回原頁座標，閱讀順序與表格的列、欄是轉正後的。把頁面影像交給人或視覺模型看時，再順時針轉 `content_turn` 度。
+- 不處理：直書，以及字由上往下排的橫放頁。引擎裁下就讀得出來，兩者的行框與辨字結果又分不出差別，所以版面維持原樣。`ingest.document` 的整份讀取也不轉正。
+
 ## 串流切塊
 
 `ingest.chunker` 吃一頁的 `PageLayout` 與該頁逐字序列，回這頁切完的 `ChunkDraft`：平切、整表與跨頁表、脈絡標頭、逐行座標。版面框要先換成與字框相同的使用者空間，並填上 `page_box`。

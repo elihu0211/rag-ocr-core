@@ -18,6 +18,7 @@ from typing import Any
 from rag_ocr_core.ingest.docling_ocr import OcrJob, ocr_job, ocr_options
 from rag_ocr_core.ingest.layout import DisplayBox, LayoutRegion, LayoutTable, LayoutTableCell, PageLayout
 from rag_ocr_core.ingest.ocr import OcrEngine, OcrPage, create_ocr_engine
+from rag_ocr_core.ingest.upright import read_upright
 
 
 def _box(bbox: Any, page_height: float) -> DisplayBox:
@@ -142,29 +143,18 @@ def _page_layouts(
     return pages
 
 
-def parse_page_range(
-    converter: Any,
-    pdf_path: Path,
-    first: int,
-    last: int,
-    ocr_pages: frozenset[int],
-    *,
-    ocr_engine: OcrEngine | None = None,
+def _convert(
+    converter: Any, pdf_path: Path, first: int, last: int, ocr_pages: frozenset[int], engine: OcrEngine
 ) -> list[PageLayout]:
-    """第 *first*～*last* 頁（1 起算、含兩端）的版面。
-
-    只要有一頁沒轉成功就拋 ``docling.exceptions.ConversionError``，訊息帶 Docling 回報的錯誤，不回傳缺頁的結果。
-    """
     from docling.datamodel.base_models import ConversionStatus, InputFormat
     from docling.exceptions import ConversionError
     from docling_core.types.doc.common.content_layer import ContentLayer
     from docling_core.types.doc.items.table.table import TableItem
     from docling_core.types.doc.items.text import SectionHeaderItem
 
-    engine = ocr_engine if ocr_engine is not None else create_ocr_engine()
     # 與模型建構時拿到的是同一個 options 物件；掛在上面，OCR 那條執行緒才讀得到。
     ocr_opts = converter.format_to_options[InputFormat.PDF].pipeline_options.ocr_options
-    with ocr_job(ocr_opts, OcrJob(ocr_pages=ocr_pages & frozenset(range(first, last + 1)), engine=engine)) as job:
+    with ocr_job(ocr_opts, OcrJob(ocr_pages=ocr_pages, engine=engine)) as job:
         result = converter.convert(pdf_path, page_range=(first, last), raises_on_error=True)
     if result.status != ConversionStatus.SUCCESS:
         # raises_on_error 只擋每一頁都失敗。某個階段（例如辨字）對一批頁拋錯時，Docling 把同批的頁都記成失敗、
@@ -185,3 +175,24 @@ def parse_page_range(
         furniture_layer=ContentLayer.FURNITURE,
         content_layers={ContentLayer.BODY, ContentLayer.FURNITURE},
     )
+
+
+def parse_page_range(
+    converter: Any,
+    pdf_path: Path,
+    first: int,
+    last: int,
+    ocr_pages: frozenset[int],
+    *,
+    ocr_engine: OcrEngine | None = None,
+) -> list[PageLayout]:
+    """第 *first*～*last* 頁（1 起算、含兩端）的版面。內容橫放的辨字頁轉正後重讀，座標仍是原頁的（`ingest.upright`）。
+
+    只要有一頁沒轉成功就拋 ``docling.exceptions.ConversionError``，訊息帶 Docling 回報的錯誤，不回傳缺頁的結果。
+    """
+    engine = ocr_engine if ocr_engine is not None else create_ocr_engine()
+    wanted = ocr_pages & frozenset(range(first, last + 1))
+    return [
+        read_upright(pdf_path, layout, lambda path: _convert(converter, path, 1, 1, frozenset({1}), engine)[0])
+        for layout in _convert(converter, pdf_path, first, last, wanted, engine)
+    ]
