@@ -1,4 +1,6 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+
+import pytest
 
 from rag_ocr_core.common.table_chunk_format import is_table_chunk, table_title
 from rag_ocr_core.rag.rerank import RerankResult
@@ -84,6 +86,16 @@ def test_empty_text_is_never_deduped_against_anything():
     assert result == ["", "有內容的段落"]
 
 
+def test_comparable_limits_which_pairs_are_compared():
+    """不可比的兩筆不比重疊；可比的照舊只留前一筆，中間隔著不可比的也一樣。"""
+    text = "同一段落被兩個不同切塊各自檢索命中"
+    items = [("甲", text), ("乙", text), ("甲", text)]
+    result = dedupe_by_text_overlap(
+        items, text_key=lambda pair: pair[1], overlap_threshold=0.85, comparable=lambda a, b: a[0] == b[0]
+    )
+    assert result == [("甲", text), ("乙", text)]
+
+
 # ── fold_flattened_tables ──
 
 _ROWS = ["項目 數值 單位", "指標甲季度統計量 12.5 公噸", "指標乙季度統計量 3.2 公噸", "指標丙季度統計量 8.9 公噸"]
@@ -94,6 +106,7 @@ class _C:
     cid: str
     doc: str
     text: str
+    entry: str = ""
 
 
 def _table(cid: str, doc: str, rows: list[str] = _ROWS) -> _C:
@@ -144,9 +157,11 @@ def test_highest_overlap_table_wins_and_ties_keep_first():
 # ── converge ──
 
 
-def _converge(candidates: list[_C], ranked: list[RerankResult] | None, **overrides: float):
+def _converge(
+    candidates: list[_C], ranked: list[RerankResult] | None, access: ChunkAccess[_C] = _ACCESS, **overrides: float
+):
     settings = {"hybrid_min_score": 0.5, "rerank_min_score": 0.5, "overlap_threshold": 0.85, **overrides}
-    return converge(candidates, ranked, access=_ACCESS, hybrid_score=lambda c: 1.0, top_k=2, **settings)
+    return converge(candidates, ranked, access=access, hybrid_score=lambda c: 1.0, top_k=2, **settings)
 
 
 def test_converge_orders_by_rerank_score_then_dedupes_and_truncates():
@@ -169,6 +184,46 @@ def test_converge_without_rerank_keeps_input_order_and_skips_dedupe():
     result = _converge([a, b], None)
     assert [x.cid for x, _ in result.kept] == ["a", "b"]
     assert not result.reranked
+
+
+_ENTRY_ACCESS = replace(_ACCESS, entry=lambda c: c.entry)
+
+
+def _listed(cid: str, name: str, limit: str, *, doc: str = "d", entry: str = "") -> _C:
+    """逐條列出的規格：各條只差條目名稱與數值，其餘逐字相同。"""
+    body = "應於每季結束前完成查核並留存紀錄備查，查核頻率、抽樣方式與判定原則依附件一辦理，未達標準者應於三日內補正"
+    return _C(cid, doc, f"{name}{body * 2}，上限為 {limit} 單位。", entry)
+
+
+def _kept_of_listed(a: _C, b: _C, access: ChunkAccess[_C]) -> list[str]:
+    return [c.cid for c, _ in _converge([a, b], [RerankResult(0, 0.9), RerankResult(1, 0.8)], access).kept]
+
+
+def test_converge_keeps_different_entries_of_one_document():
+    a = _listed("a", "（十）甲品目", "5", entry="甲品目")
+    b = _listed("b", "（十一）乙品目", "20", entry="乙品目")
+    assert _kept_of_listed(a, b, _ENTRY_ACCESS) == ["a", "b"]
+
+
+@pytest.mark.parametrize(
+    ("doc_b", "entry_a", "entry_b"),
+    [
+        pytest.param("d", "甲品目", "甲品目", id="同一條"),
+        pytest.param("d", "", "乙品目", id="前一筆分不出條目"),
+        pytest.param("d", "甲品目", "", id="後一筆分不出條目"),
+        pytest.param("d2", "甲品目", "乙品目", id="不同文件"),
+    ],
+)
+def test_converge_still_dedupes_when_entries_do_not_tell_candidates_apart(doc_b: str, entry_a: str, entry_b: str):
+    a = _listed("a", "（十）甲品目", "5", entry=entry_a)
+    b = _listed("b", "（十一）乙品目", "20", doc=doc_b, entry=entry_b)
+    assert _kept_of_listed(a, b, _ENTRY_ACCESS) == ["a"]
+
+
+def test_converge_without_entry_accessor_dedupes_as_before():
+    a = _listed("a", "（十）甲品目", "5", entry="甲品目")
+    b = _listed("b", "（十一）乙品目", "20", entry="乙品目")
+    assert _kept_of_listed(a, b, _ACCESS) == ["a"]
 
 
 # ── is_table_of_contents_chunk ──
