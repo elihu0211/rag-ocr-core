@@ -4,12 +4,14 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
-from docling.datamodel.base_models import InputFormat
+import pytest
+from docling.datamodel.base_models import ConversionStatus, DoclingComponentType, ErrorItem, InputFormat
 from docling.datamodel.pipeline_options import (
     GraniteVisionTableStructureOptions,
     TableFormerMode,
     TableStructureOptions,
 )
+from docling.exceptions import ConversionError
 
 from rag_ocr_core.ingest.docling_layout import (
     TableStructure,
@@ -171,7 +173,7 @@ def test_parse_page_range_limits_ocr_pages_to_the_range() -> None:
         def convert(self, pdf_path: Path, page_range: tuple[int, int], raises_on_error: bool) -> Any:
             job = self.format_to_options[InputFormat.PDF].pipeline_options.ocr_options._job
             self.seen = (pdf_path, page_range, raises_on_error, job.ocr_pages, job.engine)
-            return SimpleNamespace(document=Doc([]))
+            return SimpleNamespace(document=Doc([]), status=ConversionStatus.SUCCESS, errors=[])
 
     converter = Converter()
     engine = Engine()
@@ -181,6 +183,88 @@ def test_parse_page_range_limits_ocr_pages_to_the_range() -> None:
     assert [page.page_no for page in pages] == [2, 3]
     assert pages[0].size == (100.0, 200.0)
     assert pages[0].ocr is None
+
+
+class FlakyEngine:
+    """指定的頁拋錯，其他頁回空的辨字結果。`StagedConverter` 把頁碼當影像傳進來。"""
+
+    def __init__(self, failing_pages: frozenset[int]) -> None:
+        self._failing_pages = failing_pages
+
+    def recognize(self, image_bgr: Any) -> OcrPage:
+        if image_bgr in self._failing_pages:
+            raise TimeoutError(f"辨字服務沒有回應（第 {image_bgr} 頁）")
+        return OcrPage((10, 10), (), (), (), ())
+
+
+class StagedConverter:
+    """比照 Docling 的 PDF 管線回報辨字失敗的方式。
+
+    辨字階段的例外不往外拋，記進 ``errors``。每一頁都失敗才是 FAILURE（``raises_on_error`` 時拋
+    ``ConversionError``），只有部分頁失敗是 PARTIAL_SUCCESS，照樣回傳。
+    """
+
+    def __init__(self) -> None:
+        self.format_to_options = {
+            InputFormat.PDF: SimpleNamespace(pipeline_options=SimpleNamespace(ocr_options=Options()))
+        }
+
+    def convert(self, pdf_path: Path, page_range: tuple[int, int], raises_on_error: bool) -> Any:
+        job = self.format_to_options[InputFormat.PDF].pipeline_options.ocr_options._job
+        pages = range(page_range[0], page_range[1] + 1)
+        errors = []
+        for page_no in pages:
+            if page_no not in job.ocr_pages:
+                continue
+            try:
+                job.results[page_no] = (job.engine.recognize(page_no), (3.0, 3.0))
+            except TimeoutError as exc:
+                errors.append(
+                    ErrorItem(component_type=DoclingComponentType.MODEL, module_name="ocr", error_message=str(exc))
+                )
+        if len(errors) == len(pages):
+            status = ConversionStatus.FAILURE
+        elif errors:
+            status = ConversionStatus.PARTIAL_SUCCESS
+        else:
+            status = ConversionStatus.SUCCESS
+        if raises_on_error and status is ConversionStatus.FAILURE:
+            raise ConversionError(f"Conversion failed for: {pdf_path} with status: {status.value}.")
+        return SimpleNamespace(document=Doc([]), status=status, errors=errors)
+
+
+def test_parse_page_range_returns_every_page_when_ocr_succeeds() -> None:
+    pages = parse_page_range(
+        StagedConverter(), Path("scan.pdf"), 1, 2, frozenset({1, 2}), ocr_engine=FlakyEngine(frozenset())
+    )
+    assert [(page.page_no, page.ocr is not None) for page in pages] == [(1, True), (2, True)]
+
+
+def test_parse_page_range_raises_when_one_page_fails_ocr() -> None:
+    """Docling 對部分頁失敗只回報 PARTIAL_SUCCESS、不拋錯；少了那一頁辨字結果的版面不能當成功交出去。"""
+    engine = FlakyEngine(frozenset({2}))
+    with pytest.raises(ConversionError, match="辨字服務沒有回應（第 2 頁）") as caught:
+        parse_page_range(StagedConverter(), Path("scan.pdf"), 1, 2, frozenset({1, 2}), ocr_engine=engine)
+    assert "partial_success" in str(caught.value)
+
+
+def test_parse_page_range_reports_a_repeated_docling_error_once() -> None:
+    """Docling 把同一個階段批次的頁一起記成失敗，同一個例外每頁各記一筆。"""
+
+    class Converter(StagedConverter):
+        def convert(self, pdf_path: Path, page_range: tuple[int, int], raises_on_error: bool) -> Any:
+            error = ErrorItem(component_type=DoclingComponentType.MODEL, module_name="ocr", error_message="逾時")
+            return SimpleNamespace(document=Doc([]), status=ConversionStatus.PARTIAL_SUCCESS, errors=[error, error])
+
+    with pytest.raises(ConversionError) as caught:
+        parse_page_range(Converter(), Path("scan.pdf"), 1, 2, frozenset({1, 2}), ocr_engine=Engine())
+    assert str(caught.value).count("逾時") == 1
+
+
+def test_parse_page_range_still_raises_when_every_page_fails_ocr() -> None:
+    engine = FlakyEngine(frozenset({1, 2}))
+    with pytest.raises(ConversionError, match="status: failure"):
+        parse_page_range(StagedConverter(), Path("scan.pdf"), 1, 2, frozenset({1, 2}), ocr_engine=engine)
 
 
 def test_build_converter_uses_tableformer_by_default() -> None:

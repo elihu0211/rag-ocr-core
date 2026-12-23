@@ -45,6 +45,8 @@ converter = build_converter()
 pages = parse_page_range(converter, Path("scan.pdf"), 1, 8, frozenset({3, 4}), ocr_engine=engine)
 ```
 
+只要有一頁沒轉成功就拋 `docling.exceptions.ConversionError`，訊息帶 Docling 回報的錯誤，不回傳缺頁的版面。Docling 的 `raises_on_error=True` 只在每一頁都失敗時拋錯；某個階段（例如辨字引擎的 `recognize`）對部分頁拋錯時，它把同一批的頁從結果拿掉、狀態記成 `partial_success` 照樣回傳，這種情況由 `parse_page_range` 改成拋錯。
+
 純 CPU ONNX 管線（`layout` extra，僅依賴 `onnxruntime`，不引入 PyTorch、PaddlePaddle 或 AGPL 套件／權重）：
 
 ```python

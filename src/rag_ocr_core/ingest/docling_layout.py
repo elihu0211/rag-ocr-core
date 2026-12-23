@@ -151,8 +151,12 @@ def parse_page_range(
     *,
     ocr_engine: OcrEngine | None = None,
 ) -> list[PageLayout]:
-    """第 *first*～*last* 頁（1 起算、含兩端）的版面。Docling 回報失敗就拋錯，不回傳半套結果。"""
-    from docling.datamodel.base_models import InputFormat
+    """第 *first*～*last* 頁（1 起算、含兩端）的版面。
+
+    只要有一頁沒轉成功就拋 ``docling.exceptions.ConversionError``，訊息帶 Docling 回報的錯誤，不回傳缺頁的結果。
+    """
+    from docling.datamodel.base_models import ConversionStatus, InputFormat
+    from docling.exceptions import ConversionError
     from docling_core.types.doc.common.content_layer import ContentLayer
     from docling_core.types.doc.items.table.table import TableItem
     from docling_core.types.doc.items.text import SectionHeaderItem
@@ -162,6 +166,15 @@ def parse_page_range(
     ocr_opts = converter.format_to_options[InputFormat.PDF].pipeline_options.ocr_options
     with ocr_job(ocr_opts, OcrJob(ocr_pages=ocr_pages & frozenset(range(first, last + 1)), engine=engine)) as job:
         result = converter.convert(pdf_path, page_range=(first, last), raises_on_error=True)
+    if result.status != ConversionStatus.SUCCESS:
+        # raises_on_error 只擋每一頁都失敗。某個階段（例如辨字）對一批頁拋錯時，Docling 把同批的頁都記成失敗、
+        # 狀態記成 PARTIAL_SUCCESS 照樣回傳：那幾頁沒有版面框（同批不用辨字的頁也一樣），拋錯的頁沒有辨字結果。
+        # 同一個例外在同批每頁各記一筆，訊息只留不重複的。
+        details = "; ".join(dict.fromkeys(error.error_message for error in result.errors))
+        raise ConversionError(
+            f"Conversion failed for: {pdf_path} pages {first}-{last} with status: {result.status.value}."
+            + (f" Errors: {details}" if details else "")
+        )
     return _page_layouts(
         result.document,
         first,
