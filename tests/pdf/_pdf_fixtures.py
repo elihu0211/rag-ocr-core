@@ -1,6 +1,7 @@
 """測試用 PDF 產生器：空白頁、影像頁，與含文字的最小 PDF。"""
 
 import io
+from collections.abc import Sequence
 
 import pypdfium2 as pdfium
 import pypdfium2.raw as pdfium_c
@@ -270,5 +271,48 @@ def path_shapes_with_cjk_text_pdf(*, shapes: int, cjk_text: str, size: float = 9
             b"<< /Length %d >>\nstream\n%s\nendstream" % (len(ops), ops),
             b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /ToUnicode 6 0 R >>",
             b"<< /Length %d >>\nstream\n%s\nendstream" % (len(cmap), cmap),
+        ]
+    )
+
+
+def nested_form_pdf(
+    drawing: bytes,
+    *,
+    layers: Sequence[tuple[bytes, bytes]] = (),
+    header: tuple[int, int, str] | None = None,
+    media_box: tuple[int, int, int, int] = (0, 0, 600, 800),
+    crop_box: tuple[int, int, int, int] | None = None,
+    rotate: int = 0,
+) -> bytes:
+    """一頁：*drawing* 是最內層的繪圖指令（``/Im1 Do`` 畫 1×1 的黑色單位圖片），外面包 *layers* 層 Form XObject。
+
+    *layers* 由外到內，每層是 (放置時的 ``cm``, Form 自己的 ``/Matrix``)，各六個數字。*header* 是直接畫在頁面上的
+    一行字 (x, y, 文字)，不進 Form。"""
+    contents = [b"q %s cm /Fm1 Do Q\n" % placement for placement, _ in layers] + [drawing]
+    if header is not None:
+        contents[0] += b"\nBT /F1 8 Tf %d %d Td (%s) Tj ET" % (header[0], header[1], header[2].encode("ascii"))
+
+    def resources(depth: int) -> bytes:
+        nested = b" /Fm1 %d 0 R" % (7 + depth) if depth < len(layers) else b""
+        return b"/Resources << /Font << /F1 5 0 R >> /XObject << /Im1 6 0 R%s >> >>" % nested
+
+    page = b"<< /Type /Page /Parent 2 0 R /MediaBox [%d %d %d %d] " % media_box
+    if crop_box is not None:
+        page += b"/CropBox [%d %d %d %d] " % crop_box
+    page += b"/Rotate %d /Contents 4 0 R %s >>" % (rotate, resources(0))
+    return _assemble(
+        [
+            b"<< /Type /Catalog /Pages 2 0 R >>",
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            page,
+            b"<< /Length %d >>\nstream\n%s\nendstream" % (len(contents[0]), contents[0]),
+            b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+            b"<< /Type /XObject /Subtype /Image /Width 1 /Height 1 /ColorSpace /DeviceGray"
+            b" /BitsPerComponent 8 /Length 1 >>\nstream\n\x00\nendstream",
+            *(
+                b"<< /Type /XObject /Subtype /Form /BBox [-9999 -9999 9999 9999] /Matrix [%s] %s /Length %d >>"
+                b"\nstream\n%s\nendstream" % (matrix, resources(depth), len(content), content)
+                for depth, ((_, matrix), content) in enumerate(zip(layers, contents[1:], strict=True), start=1)
+            ),
         ]
     )

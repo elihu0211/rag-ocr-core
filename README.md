@@ -51,6 +51,7 @@ flowchart LR
     subgraph Pdf["pdf"]
         direction TB
         TextLayer["text_layer"]
+        PageObjects["page_objects"]
         Glyphs["glyphs"]
         Box["box"]
         GlyphText["glyph_text"]

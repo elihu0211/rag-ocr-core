@@ -10,6 +10,8 @@ import unicodedata
 import pypdfium2 as pdfium
 import pypdfium2.raw as pdfium_c
 
+from rag_ocr_core.pdf.page_objects import object_box
+
 _CID = re.compile(r"\(cid:\d+")
 #: 這一頁的字（去空白後）屬於預期用字的比例低於此值＝亂碼文字層。預期用字＝CJK、ASCII、拉丁與希臘字母、一般標點
 #: 與符號。字型 ToUnicode 錯對到緬甸文、泰文等合法 Unicode 時，私用區與未指派字的檢查看不出來。
@@ -96,16 +98,21 @@ _COVERAGE_GRID = 64
 
 
 def _image_coverage(page: pdfium.PdfPage) -> float:
-    """影像物件（含 Form XObject 內的）聯集占頁面的比例，以 `_COVERAGE_GRID` 格點近似。"""
-    width, height = page.get_size()
+    """影像物件（含 Form XObject 內的）聯集占頁面的比例，以 `_COVERAGE_GRID` 格點近似。
+
+    頁面範圍取使用者空間的 ``get_bbox()``，和影像的框同一個座標系；``get_size()`` 是套了 ``/Rotate`` 的尺寸，
+    也不帶 crop box 的起點。
+    """
+    page_left, page_bottom, page_right, page_top = page.get_bbox()
+    width, height = page_right - page_left, page_top - page_bottom
     if width <= 0 or height <= 0:
         return 0.0
     n = _COVERAGE_GRID
     covered: set[tuple[int, int]] = set()
     for obj in page.get_objects(filter=[pdfium_c.FPDF_PAGEOBJ_IMAGE], max_depth=5):
-        left, bottom, right, top = obj.get_bounds()
-        x0, x1 = max(0.0, left) / width, min(width, right) / width
-        y0, y1 = max(0.0, bottom) / height, min(height, top) / height
+        left, bottom, right, top = object_box(obj)
+        x0, x1 = max(0.0, (left - page_left) / width), min(1.0, (right - page_left) / width)
+        y0, y1 = max(0.0, (bottom - page_bottom) / height), min(1.0, (top - page_bottom) / height)
         if x1 <= x0 or y1 <= y0:
             continue
         covered.update(
@@ -132,7 +139,7 @@ def _path_glyphs_dominate(page: pdfium.PdfPage, visible_chars: int) -> bool:
     needed = max(_MIN_PATH_GLYPHS, visible_chars)
     found = 0
     for obj in page.get_objects(filter=[pdfium_c.FPDF_PAGEOBJ_PATH], max_depth=5):
-        left, bottom, right, top = obj.get_bounds()
+        left, bottom, right, top = object_box(obj)
         if (
             _PATH_GLYPH_MIN_SIZE <= right - left <= _PATH_GLYPH_MAX_SIZE
             and _PATH_GLYPH_MIN_SIZE <= top - bottom <= _PATH_GLYPH_MAX_SIZE
