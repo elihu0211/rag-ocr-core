@@ -66,6 +66,8 @@ flowchart LR
         Fusion["fusion"]
         Rerank["rerank"]
         Selection["selection"]
+        Pipeline["pipeline"]
+        Ports["ports"]
         Metrics["metrics"]
         Store["kb_store"]
     end
@@ -75,6 +77,7 @@ flowchart LR
         TableFmt["table_chunk_format"]
         Markdown["markdown_headings"]
         Boundaries["sentence_boundaries"]
+        IndexText["index_text"]
     end
 
     Host --> Ingest

@@ -53,6 +53,8 @@ flowchart LR
         Fusion["fusion"]
         Rerank["rerank"]
         Selection["selection"]
+        Pipeline["pipeline"]
+        Ports["ports"]
         Metrics["metrics"]
         Store["kb_store"]
     end
@@ -62,6 +64,7 @@ flowchart LR
         TableFmt["table_chunk_format"]
         Markdown["markdown_headings"]
         Boundaries["sentence_boundaries"]
+        IndexText["index_text"]
     end
 
     Host --> Ingest
@@ -81,8 +84,8 @@ flowchart LR
 
 | 套件 | 模組 | 可 import | 執行期依賴 |
 |---|---|---|---|
-| `rag_ocr_core.common` | `table_chunk_format`、`markdown_headings`、`sentence_boundaries` | 無 | `markdown-it-py`（`markdown_headings`） |
-| `rag_ocr_core.rag` | `fusion`、`rerank`、`selection`、`metrics`、`kb_store` | `common` | 無 |
+| `rag_ocr_core.common` | `table_chunk_format`、`markdown_headings`、`sentence_boundaries`、`index_text` | 無 | `markdown-it-py`（`markdown_headings`） |
+| `rag_ocr_core.rag` | `fusion`、`rerank`、`selection`、`pipeline`、`ports`、`metrics`、`kb_store` | `common` | 無 |
 | `rag_ocr_core.pdf` | `box`、`glyph_text`、`line_grouping`、`line_runs`、`text_layer`、`page_objects`、`glyphs`、`rasterize`、`page_furniture` | `common` | `pdf` extra；前四個模組除外 |
 | `rag_ocr_core.ingest` | `ocr`、`document`、`layout`、`docling_layout`、`onnx_layout`、`upright`、`form`、`docling_ocr`、`accuracy`、`chunker`、`office_table` | `common`、`pdf` | 見 [依賴](packaging.md) |
 
