@@ -12,14 +12,13 @@ import shutil
 import tempfile
 import threading
 import weakref
-from collections.abc import Callable, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal, Protocol, get_args, runtime_checkable
 
 from rag_ocr_core.pdf.glyph_text import OcrWord
 
-type OcrEngineFactory = Callable[..., OcrEngine]
 type DetModel = Literal["ppocrv5_mobile", "ppocrv6_small"]
 
 # 偵測模型 → rapidocr 的 (OCRVersion, ModelType) 成員名稱。
@@ -236,29 +235,11 @@ class RapidOcrEngine:
         )
 
 
-_FACTORIES: dict[str, OcrEngineFactory] = {
-    "rapidocr": RapidOcrEngine,
-}
-
-
-def register_ocr_engine(kind: str, factory: OcrEngineFactory) -> None:
-    """註冊辨字引擎工廠（例如 VLM 辨字）。"""
-    key = kind.strip().lower()
-    if not key:
-        raise ValueError("ocr engine kind must not be empty")
-    _FACTORIES[key] = factory
-
-
-def registered_ocr_engines() -> tuple[str, ...]:
-    """已註冊的引擎名稱（排序）。"""
-    return tuple(sorted(_FACTORIES))
-
-
 def create_ocr_engine(kind: str = "rapidocr", **kwargs: Any) -> OcrEngine:
-    """建立 *kind* 引擎；未註冊的名稱拋 ``ValueError``。"""
-    key = kind.strip().lower()
-    factory = _FACTORIES.get(key)
-    if factory is None:
-        known = ", ".join(registered_ocr_engines())
-        raise ValueError(f"unknown ocr engine kind {kind!r}; registered: {known}")
-    return factory(**kwargs)
+    """建立內建的本機引擎。*kind* 只有 ``rapidocr``，其他名稱拋 ``ValueError``。
+
+    別的實作不經這裡：直接建構，符合 `OcrEngine` 即可。
+    """
+    if kind.strip().lower() != "rapidocr":
+        raise ValueError(f"unknown ocr engine kind {kind!r}; the only built-in kind is 'rapidocr'")
+    return RapidOcrEngine(**kwargs)

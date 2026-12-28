@@ -5,7 +5,7 @@
 版面模型用 Docling 預設，表格預設 `TableStructure.ACCURATE`。文字不取 ``item.text``：呼叫端用逐字序列組內文，這裡只交框
 （顯示座標 pt、左上原點）。唯一例外是表名（``caption_text``）：它沒有逐字框，只作為整表的標題句。表名區塊本身仍是一框。
 
-哪些頁辨字由呼叫端決定（``ocr_pages``）。沒傳引擎就用 `create_ocr_engine()`，不含禁字；要排除地區用字由呼叫端傳入引擎。
+哪些頁辨字由呼叫端決定（``ocr_pages``），辨字引擎也由呼叫端傳入（``ocr_engine``），本模組不自建。
 """
 
 from __future__ import annotations
@@ -17,7 +17,7 @@ from typing import Any
 
 from rag_ocr_core.ingest.docling_ocr import OcrJob, ocr_job, ocr_options
 from rag_ocr_core.ingest.layout import DisplayBox, LayoutRegion, LayoutTable, LayoutTableCell, PageLayout
-from rag_ocr_core.ingest.ocr import OcrEngine, OcrPage, create_ocr_engine
+from rag_ocr_core.ingest.ocr import OcrEngine, OcrPage
 from rag_ocr_core.ingest.upright import read_upright
 
 
@@ -184,15 +184,14 @@ def parse_page_range(
     last: int,
     ocr_pages: frozenset[int],
     *,
-    ocr_engine: OcrEngine | None = None,
+    ocr_engine: OcrEngine,
 ) -> list[PageLayout]:
     """第 *first*～*last* 頁（1 起算、含兩端）的版面。內容橫放的辨字頁轉正後重讀，座標仍是原頁的（`ingest.upright`）。
 
     只要有一頁沒轉成功就拋 ``docling.exceptions.ConversionError``，訊息帶 Docling 回報的錯誤，不回傳缺頁的結果。
     """
-    engine = ocr_engine if ocr_engine is not None else create_ocr_engine()
     wanted = ocr_pages & frozenset(range(first, last + 1))
     return [
-        read_upright(pdf_path, layout, lambda path: _convert(converter, path, 1, 1, frozenset({1}), engine)[0])
-        for layout in _convert(converter, pdf_path, first, last, wanted, engine)
+        read_upright(pdf_path, layout, lambda path: _convert(converter, path, 1, 1, frozenset({1}), ocr_engine)[0])
+        for layout in _convert(converter, pdf_path, first, last, wanted, ocr_engine)
     ]

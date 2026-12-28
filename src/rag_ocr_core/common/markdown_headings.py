@@ -1,7 +1,6 @@
-"""Markdown 標題的認定、抽取與剝除。標題由 CommonMark 解析器認（ATX、setext），不手寫正則。"""
+"""Markdown 標題的認定與剝除。標題由 CommonMark 解析器認（ATX、setext），不手寫正則。"""
 
 import logging
-from itertools import pairwise
 
 from markdown_it import MarkdownIt
 
@@ -9,22 +8,6 @@ logger = logging.getLogger(__name__)
 
 # commonmark 只要區塊邊界。gfm-like 會把框線與 `|` 解讀成表格。
 MD_BLOCK_PARSER = MarkdownIt("commonmark")
-
-
-def extract_markdown_headings(text: str) -> list[str]:
-    """標題文字，依出現順序，不含 `#`。與 `strip_markdown_headings` 認的是同一批行。解析失敗回空清單。"""
-    if not text or ("#" not in text and "-" not in text and "=" not in text):
-        return []
-    try:
-        tokens = MD_BLOCK_PARSER.parse(text)
-    except Exception:  # pragma: no cover - 解析器不該失敗
-        logger.warning("markdown heading extract failed (%s chars)", len(text))
-        return []
-    return [
-        inline.content.strip()
-        for opener, inline in pairwise(tokens)
-        if opener.type == "heading_open" and inline.type == "inline" and inline.content.strip()
-    ]
 
 
 def markdown_heading_line_numbers(text: str) -> frozenset[int]:

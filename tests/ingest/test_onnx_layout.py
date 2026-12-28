@@ -485,3 +485,8 @@ def test_parse_page_range_handles_text_layer_ocr_and_out_of_range(
     assert pages[1].items[0].caption == "Scanned Caption"
     assert pages[2].size == (0.0, 0.0)
     assert pages[2].items == ()
+
+
+def test_parse_page_range_requires_an_ocr_engine() -> None:
+    with pytest.raises(TypeError, match="ocr_engine"):
+        parse_page_range(OnnxLayoutEngine(), Path("scan.pdf"), 1, 1, frozenset())

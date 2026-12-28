@@ -7,7 +7,6 @@ from rag_ocr_core.rag.pipeline import (
     EvidencePolicy,
     ScoredCandidates,
     score_candidates,
-    select_evidence,
     without_contents_pages,
 )
 from rag_ocr_core.rag.rerank import RerankResult, RerankUnavailableError
@@ -101,7 +100,7 @@ def test_scored_candidates_without_remaps_indices() -> None:
     assert degraded.ranked is None
 
 
-async def test_select_evidence_runs_full_pipeline_and_records_trace() -> None:
+async def test_score_then_converge_runs_the_fixed_order() -> None:
     toc = _Chunk("toc", "d1", "一........1\n二........2\n三........3", 0.95)
     dup_a = _Chunk("a", "d1", "相同長段落內容用來測試近乎重複過濾邏輯是否正確運作。", 0.6)
     dup_b = _Chunk("b", "d2", "相同長段落內容用來測試近乎重複過濾邏輯是否正確運作。", 0.7)
@@ -109,51 +108,45 @@ async def test_select_evidence_runs_full_pipeline_and_records_trace() -> None:
     rerank = _StubRerank(scores=[0.9, 0.8, 0.1])
     policy = EvidencePolicy(candidate_pool=3, top_k=2, hybrid_min_score=0.5, rerank_min_score=0.5, dedup_overlap=0.8)
 
-    result = await select_evidence(
+    scored = await score_candidates(
         rerank,
         "查詢",
         [toc, dup_a, dup_b, low],
         access=_ACCESS,
-        hybrid_score=lambda c: c.score,
         policy=policy,
         text_for_rerank=lambda c: f"[{c.doc_key}] {c.text}",
     )
+    result = scored.converge(policy, access=_ACCESS, hybrid_score=lambda c: c.score)
 
     assert rerank.seen_documents == [
         [f"[{dup_a.doc_key}] {dup_a.text}", f"[{dup_b.doc_key}] {dup_b.text}", f"[{low.doc_key}] {low.text}"]
     ]
     assert result.reranked is True
-    assert result.kept == ((dup_a, 0.9),)
-    assert result.trace.input_count == 4
-    assert result.trace.after_toc_filter == 3
-    assert result.trace.pooled == 3
-    assert result.trace.scored == 3
-    assert result.trace.above_threshold == 2
-    assert result.trace.deduped == 1
-    assert result.trace.kept == 1
+    assert result.kept == [(dup_a, 0.9)]
+    assert scored.input_count == 4
+    assert scored.after_toc_filter == 3
+    assert len(scored.candidates) == 3
+    assert result.scored == 3
+    assert result.above_threshold == 2
+    assert result.deduped == 1
 
 
-async def test_select_evidence_fails_open_when_rerank_unavailable() -> None:
+async def test_score_then_converge_fails_open_when_rerank_unavailable() -> None:
     c1 = _Chunk("1", "d1", "高分保留", 0.8)
     c2 = _Chunk("2", "d1", "低分淘汰", 0.2)
     seen: list[BaseException] = []
     err = RerankUnavailableError("down")
     policy = EvidencePolicy(candidate_pool=5, top_k=2, hybrid_min_score=0.5, rerank_min_score=0.9, dedup_overlap=0.8)
 
-    result = await select_evidence(
-        _StubRerank(raises=err),
-        "查詢",
-        [c1, c2],
-        access=_ACCESS,
-        hybrid_score=lambda c: c.score,
-        policy=policy,
-        on_unavailable=seen.append,
+    scored = await score_candidates(
+        _StubRerank(raises=err), "查詢", [c1, c2], access=_ACCESS, policy=policy, on_unavailable=seen.append
     )
+    result = scored.converge(policy, access=_ACCESS, hybrid_score=lambda c: c.score)
 
     assert seen == [err]
     assert result.reranked is False
-    assert result.kept == ((c1, 0.8),)
-    assert result.trace.above_threshold == 1
+    assert result.kept == [(c1, 0.8)]
+    assert result.above_threshold == 1
 
 
 async def test_score_candidates_handles_empty_or_none_rerank() -> None:
