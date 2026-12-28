@@ -1,10 +1,10 @@
-"""RAG 檢索後證據選取管線：把固定順序的後處理封裝成單一元件。
+"""RAG 檢索後證據選取：固定順序的後處理，分兩步。
 
-順序固定，不可由呼叫端重排——先剔目錄、截候選池、精排（服務不可用或逾時就 fail-open 沿用原排序），
-再交給 `converge`（攤平表格換成表格切塊 → 分數門檻 τ → 近乎重複去重 → 截 top-k）。
+1. `score_candidates`：剔目錄、截候選池、精排（服務不可用或逾時就 fail-open 沿用原排序）。
+2. `ScoredCandidates.converge`：攤平表格換成表格切塊 → 分數門檻 τ → 近乎重複去重 → 截 top-k。
 
-需要領域過濾或合併多批候選的呼叫端可拆成兩步：`score_candidates` → `.without(...)` / `.merge(...)`
-→ `.converge(...)`；cross-encoder 對每筆候選獨立打分，先打分再過濾與先過濾再打分的結果相同。
+兩步之間可用 `.without(...)` 做領域過濾、`.merge(...)` 合併多批候選；cross-encoder 對每筆候選獨立打分，
+先打分再過濾與先過濾再打分的結果相同。
 """
 
 from collections.abc import Callable, Iterable, Sequence
@@ -122,30 +122,6 @@ class ScoredCandidates[T]:
         )
 
 
-@dataclass(frozen=True, slots=True)
-class PipelineTrace:
-    """管線各階段的筆數與降級狀態，供日誌與觀測使用。"""
-
-    input_count: int
-    after_toc_filter: int
-    pooled: int
-    reranked: bool
-    scored: int
-    folded: int
-    above_threshold: int
-    deduped: int
-    kept: int
-
-
-@dataclass(frozen=True, slots=True)
-class EvidenceResult[T]:
-    """`select_evidence` 的完整輸出。"""
-
-    kept: tuple[tuple[T, float], ...]
-    reranked: bool
-    trace: PipelineTrace
-
-
 def without_contents_pages[T](
     candidates: Iterable[T],
     *,
@@ -194,43 +170,3 @@ async def score_candidates[T](
         input_count=input_count,
         after_toc_filter=after_toc,
     )
-
-
-async def select_evidence[T](
-    rerank: RerankPort | None,
-    query: str,
-    candidates: Sequence[T],
-    *,
-    access: ChunkAccess[T],
-    hybrid_score: Callable[[T], float],
-    policy: EvidencePolicy,
-    timeout_s: float = DEFAULT_RERANK_TIMEOUT_S,
-    text_for_rerank: Callable[[T], str] | None = None,
-    on_unavailable: Callable[[BaseException], object] | None = None,
-    min_toc_entries: int = 3,
-) -> EvidenceResult[T]:
-    """一次跑完整條證據選取管線並回傳最終片段與各階段筆數。"""
-    scored = await score_candidates(
-        rerank,
-        query,
-        candidates,
-        access=access,
-        policy=policy,
-        timeout_s=timeout_s,
-        text_for_rerank=text_for_rerank,
-        on_unavailable=on_unavailable,
-        min_toc_entries=min_toc_entries,
-    )
-    convergence = scored.converge(policy, access=access, hybrid_score=hybrid_score)
-    trace = PipelineTrace(
-        input_count=scored.input_count if scored.input_count is not None else len(candidates),
-        after_toc_filter=scored.after_toc_filter if scored.after_toc_filter is not None else len(scored.candidates),
-        pooled=len(scored.candidates),
-        reranked=convergence.reranked,
-        scored=convergence.scored,
-        folded=convergence.folded,
-        above_threshold=convergence.above_threshold,
-        deduped=convergence.deduped,
-        kept=len(convergence.kept),
-    )
-    return EvidenceResult(kept=tuple(convergence.kept), reranked=convergence.reranked, trace=trace)

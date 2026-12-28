@@ -2,11 +2,11 @@
 
 呼叫端查整份 PDF 讀取、整頁辨字、固定版面表單、串流切塊、Office 表格切片與評分。字框換算見 [PDF](pdf.md)，接到 Docling 見 [Docling 外掛](docling-ocr.md)。extra 見 [依賴](packaging.md)。
 
-`OcrEngine.recognize` 吃 BGR 影像，回 `OcrPage`（`texts`、`scores`、`word_results`、`line_boxes` 逐行對齊）。`OcrEngine`、`OcrPage`、`create_ocr_engine` 不載入 `rapidocr`；`RapidOcrEngine.recognize` 才載入模型。整頁偵測預設 `ppocrv6_small`，框的信心門檻 `det_box_thresh` 是 0.3，外擴倍率 `unclip_ratio` 是 1.6。同一列重疊而左右排反的相鄰兩行由 `reading_order` 對調。裁下單格的 `cell_engine` 用 `ppocrv5_mobile`。辨識是 PP-OCRv6 small，推論是 ONNX Runtime。`register_ocr_engine` 在程序內替換 `kind`。
+`OcrEngine.recognize` 吃 BGR 影像，回 `OcrPage`（`texts`、`scores`、`word_results`、`line_boxes` 逐行對齊）。`OcrEngine`、`OcrPage`、`create_ocr_engine` 不載入 `rapidocr`；`RapidOcrEngine.recognize` 才載入模型。整頁偵測預設 `ppocrv6_small`，框的信心門檻 `det_box_thresh` 是 0.3，外擴倍率 `unclip_ratio` 是 1.6。同一列重疊而左右排反的相鄰兩行由 `reading_order` 對調。裁下單格的 `cell_engine` 用 `ppocrv5_mobile`。辨識是 PP-OCRv6 small，推論是 ONNX Runtime。
 
 | 進入點 | 行為 | extra |
 |---|---|---|
-| `create_ocr_engine` | 預設 `kind="rapidocr"` | `ocr`（呼叫 `recognize` 時） |
+| `create_ocr_engine` | 建內建的本機引擎，`kind` 只有 `"rapidocr"` | `ocr`（呼叫 `recognize` 時） |
 | `RapidOcrConfig.banned_chars` | 限定解碼：呼叫端傳入的禁字在辨識模型的計算圖裡歸零 | `ocr` |
 | `keep_line` | 含漢字的行保留；非漢字行要達到信心門檻（預設 0.6） | 無 |
 | `align` | 掃描頁對空白表；相符特徵點少於 30 拋 `AlignmentError` | `form` |
@@ -17,9 +17,9 @@
 | `PageLayout` 與其框 | 一頁的閱讀順序、區塊框、表格格子框、辨字結果 | 無 |
 | `TableStructure` | 表格結構。預設 `ACCURATE`（TableFormer accurate）；`HIGH` 是只認表的 granite-vision，生成長度沒有上限 | 無 |
 | `build_converter` | 一段頁用的 Docling converter：外部外掛、預設 TableFormer accurate、CPU | `docling` |
-| `docling_layout.parse_page_range` | 以 Docling 轉第 *first*～*last* 頁，只交框；沒傳引擎就用 `create_ocr_engine()` | `docling`，另裝完整的 `docling`；預設引擎的 `recognize` 另要 `ocr` |
+| `docling_layout.parse_page_range` | 以 Docling 轉第 *first*～*last* 頁，只交框；`ocr_engine` 必填 | `docling`，另裝完整的 `docling` |
 | `OnnxLayoutEngine.analyze_image` | 單頁 BGR 影像的純 CPU ONNX 版面偵測與表格結構還原（`pp_doc_layoutv3`＋`slanet_plus`） | `layout` |
-| `onnx_layout.parse_page_range` | 以純 CPU ONNX 管線轉第 *first*～*last* 頁，回 `PageLayout`；沒傳引擎且有頁要辨字時用 `create_ocr_engine()` | `layout`，預設引擎的 `recognize` 另要 `ocr` |
+| `onnx_layout.parse_page_range` | 以純 CPU ONNX 管線轉第 *first*～*last* 頁，回 `PageLayout`；`ocr_engine` 必填 | `layout` |
 | `chunker.StreamingChunker` | 逐頁把版面框與逐字序列切成 `ChunkDraft`，跨頁狀態 `ChunkerCarry` 可序列化 | 無 |
 | `chunker.visual_drafts`、`visual_pieces` | 視覺轉寫文字切成不超過上限的片段（或切片） | 無 |
 | `chunker.is_empty_table` | 偵測到表格框卻沒有任何格子 | 無 |
@@ -32,7 +32,7 @@
 
 ## 一段頁的版面
 
-`layout` 只有框，不依賴推論套件。既有 `docling_layout.parse_page_range` 與純 CPU ONNX 的 `onnx_layout.parse_page_range` 皆回傳相同的 `PageLayout`：文字不取模型文字欄位，呼叫端用逐字序列填內文；表名是例外，取 `caption`。沒傳辨字引擎就用 `create_ocr_engine()`，不含禁字。
+`layout` 只有框，不依賴推論套件。既有 `docling_layout.parse_page_range` 與純 CPU ONNX 的 `onnx_layout.parse_page_range` 皆回傳相同的 `PageLayout`：文字不取模型文字欄位，呼叫端用逐字序列填內文；表名是例外，取 `caption`。辨字引擎 `ocr_engine` 必填，由呼叫端建：任何符合 `OcrEngine` 的實作，本機的是 `create_ocr_engine()`（不含禁字）。
 
 Docling 管線：
 
@@ -40,9 +40,11 @@ Docling 管線：
 from pathlib import Path
 
 from rag_ocr_core.ingest.docling_layout import build_converter, parse_page_range
+from rag_ocr_core.ingest.ocr import create_ocr_engine
 
 converter = build_converter()
-pages = parse_page_range(converter, Path("scan.pdf"), 1, 8, frozenset({3, 4}), ocr_engine=engine)
+ocr_engine = create_ocr_engine()
+pages = parse_page_range(converter, Path("scan.pdf"), 1, 8, frozenset({3, 4}), ocr_engine=ocr_engine)
 ```
 
 只要有一頁沒轉成功就拋 `docling.exceptions.ConversionError`，訊息帶 Docling 回報的錯誤，不回傳缺頁的版面。Docling 的 `raises_on_error=True` 只在每一頁都失敗時拋錯；某個階段（例如辨字引擎的 `recognize`）對部分頁拋錯時，它把同一批的頁從結果拿掉、狀態記成 `partial_success` 照樣回傳，這種情況由 `parse_page_range` 改成拋錯。
@@ -52,9 +54,11 @@ pages = parse_page_range(converter, Path("scan.pdf"), 1, 8, frozenset({3, 4}), o
 ```python
 from pathlib import Path
 
+from rag_ocr_core.ingest.ocr import create_ocr_engine
 from rag_ocr_core.ingest.onnx_layout import OnnxLayoutEngine, parse_page_range
 
 engine = OnnxLayoutEngine()
+ocr_engine = create_ocr_engine()
 pages = parse_page_range(engine, Path("scan.pdf"), 1, 8, frozenset({3, 4}), ocr_engine=ocr_engine)
 ```
 

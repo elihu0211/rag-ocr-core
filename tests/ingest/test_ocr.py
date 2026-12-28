@@ -19,8 +19,6 @@ from rag_ocr_core.ingest.ocr import (
     has_han,
     keep_line,
     load_banned_chars,
-    register_ocr_engine,
-    registered_ocr_engines,
 )
 
 
@@ -58,26 +56,11 @@ def test_create_ocr_engine_returns_rapidocr_by_default() -> None:
     assert isinstance(engine, RapidOcrEngine)
     assert isinstance(engine, OcrEngine)
     assert engine.config == cfg
-    assert "rapidocr" in registered_ocr_engines()
 
 
-def test_register_custom_ocr_engine_and_unknown_kind_error(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(ocr, "_FACTORIES", dict(ocr._FACTORIES))
-
-    class _FakeEngine:
-        def recognize(self, image_bgr: Any) -> OcrPage:
-            return OcrPage((10, 10), ("ok",), (0.99,), ((),), ((),))
-
-    register_ocr_engine("fake_vlm", lambda **_: _FakeEngine())
-    engine = create_ocr_engine("FAKE_VLM")
-    assert isinstance(engine, OcrEngine)
-    assert engine.recognize(None).texts == ("ok",)
-
-    with pytest.raises(ValueError, match="must not be empty"):
-        register_ocr_engine("   ", lambda: _FakeEngine())
-
-    with pytest.raises(ValueError, match="unknown ocr engine kind"):
-        create_ocr_engine("nonexistent")
+def test_create_ocr_engine_rejects_an_unknown_kind() -> None:
+    with pytest.raises(ValueError, match="unknown ocr engine kind 'vlm'"):
+        create_ocr_engine("vlm")
 
 
 def test_ocr_module_respects_layer_boundary_and_lazy_import() -> None:

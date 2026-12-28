@@ -185,6 +185,11 @@ def test_parse_page_range_limits_ocr_pages_to_the_range() -> None:
     assert pages[0].ocr is None
 
 
+def test_parse_page_range_requires_an_ocr_engine() -> None:
+    with pytest.raises(TypeError, match="ocr_engine"):
+        parse_page_range(object(), Path("scan.pdf"), 1, 1, frozenset())
+
+
 class FlakyEngine:
     """指定的頁拋錯，其他頁回空的辨字結果。`StagedConverter` 把頁碼當影像傳進來。"""
 
