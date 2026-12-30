@@ -214,7 +214,7 @@ def test_multi_row_header_is_repeated_whole_and_column_spans_are_not_repeated(
 ) -> None:
     """兩列表頭（左上角縱向合併、右側橫向合併）：表頭兩列都進每一段；跨欄的格文字只出現一次，
     跨列的格逐列補齊（合成字）。"""
-    monkeypatch.setattr(ck, "TABLE_MAX_CHARS", 40)
+    monkeypatch.setattr(ck, "TABLE_MAX_CHARS", 50)
     cells = (
         LayoutTableCell(0, 0, 2, 1, True, (100.0, 100.0, 190.0, 135.0)),  # 「項目」縱跨兩列
         LayoutTableCell(0, 1, 1, 2, True, (200.0, 100.0, 390.0, 115.0)),  # 「產量」橫跨兩欄
@@ -604,6 +604,83 @@ def test_long_table_segments_repeat_the_header_without_positions(monkeypatch: py
     assert all(not text.startswith("表頭") for _, text in _lines(out[1]))  # 重複的表頭是合成字
     for draft in out:
         assert all(text and text in draft.content for _, text in _lines(draft))
+
+
+def _wide_table(header: str, note: str) -> tuple[LayoutTable, GlyphText]:
+    """兩欄兩列（表頭＋一列）：首欄 40pt、次欄 400pt，次欄的字每 40 字換一行。回傳版面與逐字序列。"""
+    height = 12 * max(len(header), len(note)) / 40 + 12
+    tops = (20.0, 20.0 + height)
+    cells = tuple(
+        LayoutTableCell(r, c, 1, 1, r == 0, (left, tops[r], right, tops[r] + height - 4))
+        for r in range(2)
+        for c, (left, right) in enumerate(((50.0, 90.0), (100.0, 510.0)))
+    )
+    runs = [("項目", (52.0, tops[0] + 1)), ("甲", (52.0, tops[1] + 1))]
+    for top, text in zip(tops, (header, note), strict=True):
+        runs += [(text[i : i + 40], (102.0, top + 1 + 12 * (i // 40))) for i in range(0, len(text), 40)]
+    return LayoutTable(1, (50.0, 20.0, 510.0, 20.0 + 2 * height), 2, 2, cells, "表9"), _glyphs(1, runs)
+
+
+def _assert_every_glyph_belongs_to_one_chunk(drafts: Sequence[ck.ChunkDraft], glyphs: GlyphText) -> None:
+    """逐行座標：每個字的字框在所有切片裡恰好出現一次，且指向同一個字。positions：把所有切片的框一起交給
+    `partition_glyphs`，每片分回的字就是它逐行座標涵蓋的字。"""
+    printed = {
+        (round(g.box[0], 2), round(g.box[1], 2)): "，" if ch == "；" else ch
+        for ch, g in zip(glyphs.text, glyphs.glyphs, strict=True)
+        if g is not None
+    }
+    seen: list[tuple[float, float]] = []
+    owned: list[str] = []
+    for draft in drafts:
+        chars = ""
+        for run in draft.line_runs:
+            assert run.end - run.start == len(run.edges)
+            for ch, edge in zip(draft.content[run.start : run.end], run.edges, strict=True):
+                if edge is not None:
+                    assert run.rect[0] <= edge[0]
+                    assert edge[1] <= run.rect[2]
+                    assert printed[(edge[0], run.rect[1])] == ch
+                    seen.append((edge[0], run.rect[1]))
+                    chars += ch
+        owned.append(chars)
+    assert sorted(seen) == sorted(printed)
+
+    boxes = [(at, position[1:]) for at, draft in enumerate(drafts) for position in draft.positions]
+    parts = partition_glyphs(glyphs, 1, [box for _, box in boxes])
+    regained = [""] * len(drafts)
+    for (at, _), part in zip(boxes, parts, strict=True):
+        regained[at] += "".join(part.text.split()).replace("；", "，")
+    assert [sorted(text) for text in regained] == [sorted(text) for text in owned]
+
+
+def test_an_overlong_row_is_split_and_every_glyph_stays_with_its_own_chunk() -> None:
+    sentence = "第{:02d}點應於期限內申報；逾期者依規定辦理，並副知主管機關。"
+    note = "".join(sentence.format(i) for i in range(34))
+    table, glyphs = _wide_table("說明", note)
+    c = _chunker()
+    out = c.add_page(_page(PageLayout(1, (600.0, 800.0), (table,), None, None)), glyphs) + c.finish()
+    head = "【表格】表9（第 1 頁）；項目 說明；"
+    assert len(out) == 3
+    assert all(d.level == "table" and d.content.startswith(head) for d in out)
+    assert all(len(d.content) <= ck.TABLE_MAX_CHARS for d in out)
+    assert all(d.content.endswith(("。；", "，；")) for d in out)  # 切在句末或格內的分號（寫成逗號）之後
+    text = "".join(d.content.removeprefix(head).removesuffix("；") for d in out).replace(" ", "")
+    assert text == "甲" + note.replace("；", "，")
+    _assert_every_glyph_belongs_to_one_chunk(out, glyphs)
+
+
+def test_an_overlong_header_keeps_its_glyphs_once_and_repeats_without_coordinates() -> None:
+    header = "說明" + "一二三四五六七八九，" * 25
+    note = "甲乙丙丁戊己庚辛壬癸，" * 26
+    table, glyphs = _wide_table(header, note)
+    c = _chunker()
+    out = c.add_page(_page(PageLayout(1, (600.0, 800.0), (table,), None, None)), glyphs) + c.finish()
+    assert len(out) == 2
+    assert all(len(d.content) <= ck.TABLE_MAX_CHARS for d in out)
+    assert header in out[0].content.replace(" ", "")
+    assert out[1].content.startswith("【表格】表9（第 1 頁）；項目 說明")
+    assert note in out[1].content.replace(" ", "")
+    _assert_every_glyph_belongs_to_one_chunk(out, glyphs)
 
 
 # ---- 視覺轉寫切片與 context_header ----------------------------------------------------------------------------

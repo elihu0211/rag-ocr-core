@@ -79,23 +79,32 @@ def shift_runs(runs: Iterable[LineRun], offset: int) -> tuple[LineRun, ...]:
     return tuple(replace(run, start=run.start + offset, end=run.end + offset) for run in runs)
 
 
-def sentence_rects(runs: Sequence[LineRun], start: int, end: int) -> list[tuple[int, tuple[Box, ...]]]:
-    """區塊原文 ``[start, end)``（一句）依頁的矩形，頁序同該句出現順序；沒有任何字框時回空清單。
+def slice_runs(runs: Iterable[LineRun], start: int, end: int) -> tuple[LineRun, ...]:
+    """區塊原文 ``[start, end)`` 這一段的逐行座標，位置改從 *start* 起算；這一段沒有任何字框的行不列。
 
-    句子只取一行的一部分時，左右邊界取句子頭尾字的字框，上下沿用整行。
+    只取一行的一部分時，左右邊界取這一段頭尾字的字框，上下沿用整行。
     """
-    by_page: dict[int, list[Box]] = {}
+    sliced: list[LineRun] = []
     for run in runs:
         low, high = max(start, run.start), min(end, run.end)
         if low >= high:
             continue
-        edges = [edge for edge in run.edges[low - run.start : high - run.start] if edge is not None]
-        if not edges:
+        edges = run.edges[low - run.start : high - run.start]
+        drawn = [edge for edge in edges if edge is not None]
+        if not drawn:
             continue
         rect = run.rect
         if (low, high) != (run.start, run.end):
-            left = max(rect[0], min(edge[0] for edge in edges))
-            right = min(rect[2], max(edge[1] for edge in edges))
+            left = max(rect[0], min(edge[0] for edge in drawn))
+            right = min(rect[2], max(edge[1] for edge in drawn))
             rect = (left, rect[1], right, rect[3])
-        by_page.setdefault(run.page, []).append(rect)
+        sliced.append(LineRun(run.page, low - start, high - start, rect, edges))
+    return tuple(sliced)
+
+
+def sentence_rects(runs: Sequence[LineRun], start: int, end: int) -> list[tuple[int, tuple[Box, ...]]]:
+    """區塊原文 ``[start, end)``（一句）依頁的矩形，頁序同該句出現順序；沒有任何字框時回空清單。"""
+    by_page: dict[int, list[Box]] = {}
+    for run in slice_runs(runs, start, end):
+        by_page.setdefault(run.page, []).append(run.rect)
     return [(page, tuple(rects)) for page, rects in by_page.items()]
