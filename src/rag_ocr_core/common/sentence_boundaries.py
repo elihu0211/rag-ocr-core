@@ -5,6 +5,8 @@
 """
 
 import re
+from bisect import bisect_right
+from collections.abc import Sequence
 from typing import Final
 
 SENTENCE_END: Final = re.compile(r"[。！？；]")
@@ -30,3 +32,17 @@ def sentence_ends(text: str) -> list[int]:
 def clause_ends(text: str) -> list[int]:
     """每個子句界**之後**的字元位置，升序。超過窗口的長句沒有句界可切時退到這裡：子句是比版面換行更完整的單位。"""
     return [match.end() for match in CLAUSE_END.finditer(text)]
+
+
+def cut_position(
+    text: str, sentences: Sequence[int], clauses: Sequence[int], start: int, window: int, *, line_break: str = "\n"
+) -> int:
+    """從 *start* 起、不超過 *window* 的切點：窗口內最靠後的句界；沒有句界退到最靠後的子句界（長句在子句處切，
+    詞不會被切開）；再沒有退到最靠後的 *line_break*（目錄、條列這類沒有標點的區塊，行是最小的完整單位）；
+    連換行都沒有才在窗口邊緣硬切。*sentences*、*clauses* 是 *text* 的 `sentence_ends`、`clause_ends`。"""
+    for ends in (sentences, clauses):
+        index = bisect_right(ends, window) - 1
+        if index >= 0 and ends[index] > start:
+            return ends[index]
+    found = text.rfind(line_break, start + 1, window)
+    return found if found > start else window

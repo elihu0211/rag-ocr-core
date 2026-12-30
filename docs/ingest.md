@@ -24,7 +24,7 @@
 | `chunker.visual_drafts`、`visual_pieces` | 視覺轉寫文字切成不超過上限的片段（或切片） | 無 |
 | `chunker.is_empty_table` | 偵測到表格框卻沒有任何格子 | 無 |
 | `office_table.grid_rows` | Docling `TableItem`（`.docx`／`.pptx`）→ 逐列儲存格文字；橫向合併留一份，直向合併逐列保留 | 無；轉檔另裝完整的 `docling` |
-| `office_table.table_chunks` | 表名、頁碼（沒有分頁給 None）與逐列文字 → 整表切片文字，超過上限依列分段並重複表頭 | 無 |
+| `office_table.table_chunks` | 表名、頁碼（沒有分頁給 None）與逐列文字 → 整表切片文字，切法同下方「串流切塊」的表格 | 無 |
 | `char_accuracy` | 字元正確率；答案逐行比對，不受讀序影響 | 無 |
 | `field_outcome` | 欄位值分成對、會攔下、未攔下 | 無 |
 
@@ -105,6 +105,10 @@ drafts += chunker.finish()
 ```
 
 - 單片上限預設 `FLAT_MAX_CHARS`／`TABLE_MAX_CHARS`，建構時可用 `flat_max_chars`／`table_max_chars` 覆寫。
+- 表格超過上限時依列分段，每段重複標題與表頭。有一列連同標題、表頭仍放不進一片，這張表就改成：
+  - 放不下的列切段，先在格與格之間切，一格自己放不下才在句末、子句或空白處切。
+  - 標題加重複的表頭超過上限三分之一時，表頭每格截短，全文只在第一次出現的那一片。
+  - 切到不同片的格，`positions` 用該段逐行的字外框，每個字只屬於一片。
 - `add_page` 的 `visuals` 是 `layout.items` 索引 → 轉寫文字（或 `(文字, 裁圖雜湊)`），另成切片插在閱讀順序的位置。
 - `carry.to_json()` 的鍵名與形狀是持久化格式：解析到一半的文件靠它在換版後接續，改形狀要讓舊狀態仍讀得回來。
 

@@ -7,7 +7,7 @@
 - 切片文字一律由逐字序列組成：同一頁所有區塊框與表格格子框一次交給 `partition`，每個字只歸包含其中心的
   最小區塊。合成字（表格標題、格與格之間的分隔）沒有字框。
 - 切法：平切（不看章節，到字數上限就切）＋整表切片（`common.table_chunk_format` 的格式，長表依列分段、
-  每段重複標題與表頭）；表格不以攤平文字進正文。
+  每段重複標題與表頭，一列放不進一片就在格界、句界切段）；表格不以攤平文字進正文。
 - 表名是版面模型配給這張表的 caption（`LayoutTable.caption`）；表頭列數依版面模型標的表頭格
   （`header_row_count`），可以是多列，也可以沒有。
 - 跨頁表：上一頁以表格結尾、這一頁以表格開頭、欄數相同 → 同一張表；這一頁開頭幾列與表頭各列都相同
@@ -29,18 +29,12 @@
 
 import math
 import re
-from bisect import bisect_right
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import asdict, dataclass, field
 from typing import Any, Literal
 
-from rag_ocr_core.common.sentence_boundaries import TRAILING_CLOSERS, clause_ends, sentence_ends
-from rag_ocr_core.common.table_chunk_format import (
-    pack_table_rows,
-    table_chunk_text,
-    table_row_text,
-    table_title,
-)
+from rag_ocr_core.common.sentence_boundaries import TRAILING_CLOSERS, clause_ends, cut_position, sentence_ends
+from rag_ocr_core.common.table_chunk_format import split_table
 from rag_ocr_core.ingest.layout import (
     LayoutRegion,
     LayoutTable,
@@ -49,7 +43,7 @@ from rag_ocr_core.ingest.layout import (
 )
 from rag_ocr_core.pdf.box import Box
 from rag_ocr_core.pdf.glyph_text import GlyphText
-from rag_ocr_core.pdf.line_runs import LineRun, PageView, line_runs, region_run, shift_runs
+from rag_ocr_core.pdf.line_runs import LineRun, PageView, line_runs, region_run, shift_runs, slice_runs
 
 type Partition = Callable[[GlyphText, int, Sequence[Box]], list[GlyphText]]
 """(該頁逐字序列, 頁碼, 使用者空間框的清單) → 每個框分到的字（同順序）。"""
@@ -323,18 +317,6 @@ def visual_pieces(text: str, limit: int) -> list[str]:
     return [pieces[0], *(f"{head}{piece}" for piece in pieces[1:])]
 
 
-def _cut_position(source: str, sentences: Sequence[int], clauses: Sequence[int], start: int, window: int) -> int:
-    """從 *start* 起、不超過 *window* 的切點：窗口內最靠後的句界；沒有句界退到最靠後的子句界（長句在子句處切，
-    詞不會被切開）；再沒有退到最靠後的換行（目錄、條列這類沒有標點的區塊，行是最小的完整單位）；
-    連換行都沒有才在窗口邊緣硬切。"""
-    for ends in (sentences, clauses):
-        index = bisect_right(ends, window) - 1
-        if index >= 0 and ends[index] > start:
-            return ends[index]
-    newline = source.rfind("\n", start + 1, window)
-    return newline if newline > start else window
-
-
 def split_glyph_text(text: GlyphText, limit: int) -> list[GlyphText]:
     """切成不超過 *limit* 字的片段，切在句末標點：PDF 的換行是版面自動換行、會落在句子中間，依換行切會把一句話
     拆到兩個切片，引用反白就只畫得到被截斷的半句（句界見 `common.sentence_boundaries`）。
@@ -345,7 +327,7 @@ def split_glyph_text(text: GlyphText, limit: int) -> list[GlyphText]:
     pieces: list[GlyphText] = []
     start = 0
     while len(source) - start > limit:
-        cut = _cut_position(source, sentences, clauses, start, start + limit)
+        cut = cut_position(source, sentences, clauses, start, start + limit)
         pieces.append(text.slice(start, cut))
         start = cut
         while start < len(source) and source[start].isspace():
@@ -402,49 +384,32 @@ def table_chunks(
     header_rows: int,
     max_chars: int | None = None,
 ) -> list[tuple[str, tuple[Position, ...], tuple[LineRun, ...]]]:
-    """整表切片：「【表格】表名（第 N 頁）；表頭各列；逐列」，超過上限依列分段、每段重複標題與表頭。
+    """整表切片：「【表格】表名（第 N 頁）；表頭各列；逐列」，切法見 `common.table_chunk_format.split_table`。
     *rows* 的前 *header_rows* 列是表頭（0＝沒有表頭，各段只重複標題）。
-    回傳 (文字, 該片的 positions, 逐行座標)；positions 依文字中出現順序逐格列出，只含有框的格。
-    逐行座標是各格座標依該格在切片文字裡的位置位移而成；合成字（標題、分隔、重複的表頭）沒有座標。"""
-    effective_max_chars = max_chars if max_chars is not None else TABLE_MAX_CHARS
-
-    def row_text(row: Sequence[CellRecord]) -> str:
-        return table_row_text(c["t"] for c in row)
-
-    def row_positions(row: Sequence[CellRecord]) -> list[Position]:
-        return [_position(c["p"], tuple(c["b"])) for c in row if c["t"] and c["b"] is not None]
-
-    def row_runs(row: Sequence[CellRecord], offset: int) -> list[LineRun]:
-        runs: list[LineRun] = []
-        for cell in (c for c in row if c["t"]):
-            if cell.get("g"):
-                runs.extend(shift_runs(_runs_from_state(cell["g"]), offset))
-            offset += len(cell["t"]) + 1
-        return runs
-
-    headers = [row for row in rows[:header_rows] if row_text(row)]
-    body = [row for row in rows[header_rows:] if row_text(row)]
-    if not headers and not body:
-        return []
-    head = [table_title(caption, page), *(row_text(row) for row in headers)]
-    head_len = sum(len(x) + 1 for x in head)
+    回傳 (文字, 該片的 positions, 逐行座標)；positions 依文字中出現順序列出，只含有框的格：整格在同一片用格框，
+    切到不同片的格用該段逐行的字外框（同一個格框出現在兩片，逐字配對會互搶字）。
+    逐行座標依各段在切片文字裡的位置位移而成；合成字（標題、分隔、重複的表頭）沒有座標。"""
     chunks: list[tuple[str, tuple[Position, ...], tuple[LineRun, ...]]] = []
-    groups = pack_table_rows(body, head_len=head_len, row_len=lambda r: len(row_text(r)), max_chars=effective_max_chars)
-    for group in groups:
-        # 第一段的表頭有框；之後各段重複的表頭是合成字（同一格的框不能出現在兩片，否則逐字配對互搶）
+    for chunk in split_table(
+        caption,
+        page,
+        [[cell["t"] for cell in row] for row in rows],
+        header_rows=header_rows,
+        max_chars=max_chars if max_chars is not None else TABLE_MAX_CHARS,
+    ):
         positions: list[Position] = []
         runs: list[LineRun] = []
-        offset = len(head[0]) + 1
-        for row in headers:
-            if not chunks:
-                positions += row_positions(row)
-                runs += row_runs(row, offset)
-            offset += len(row_text(row)) + 1
-        for row in group:
-            positions += row_positions(row)
-            runs += row_runs(row, offset)
-            offset += len(row_text(row)) + 1
-        chunks.append((table_chunk_text(head, [row_text(r) for r in group]), tuple(positions), tuple(runs)))
+        for part in chunk.slices:
+            cell = rows[part.row][part.cell]
+            if cell["b"] is None:
+                continue
+            part_runs = slice_runs(_runs_from_state(cell.get("g") or ()), part.start, part.end)
+            if part.end - part.start == len(cell["t"]):
+                positions.append(_position(cell["p"], tuple(cell["b"])))
+            else:
+                positions += [_position(run.page, run.rect) for run in part_runs]
+            runs += shift_runs(part_runs, part.offset)
+        chunks.append((chunk.text, tuple(positions), tuple(runs)))
     return chunks
 
 
